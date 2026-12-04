@@ -1,3 +1,5 @@
+import { getAuthMode } from '@/lib/auth/mode';
+import { getPersistenceMode } from '@/lib/database/config';
 import { NextRequest, NextResponse } from 'next/server'
 import { verifySnsSignature, handleSubscriptionConfirmation, extractSesEvent, parseSnsMessage } from '@/lib/sns-validator'
 import { markDelivered, markBounced, markComplaint } from '@/lib/sheets'
@@ -60,6 +62,13 @@ export async function POST(req: NextRequest) {
 
     console.log(`[SES Notify] Extracted - emailId: ${emailId}, sheetId: ${sheetId}, sheetName: ${sheetName}`)
 
+    if (emailId && getPersistenceMode() === 'postgres') {
+      const { recordProviderEvent } = await import('@/lib/database/events');
+      const type = /delivery/i.test(notifType) ? 'DELIVERED' : /bounce/i.test(notifType) ? 'BOUNCED' : /complaint/i.test(notifType) ? 'COMPLAINED' : null;
+      if (type) await recordProviderEvent(emailId, { type, provider: 'ses', providerEventId: payload.MessageId!, providerMessageId: event.mail?.messageId });
+      if (!sheetId || getAuthMode() === 'users') return NextResponse.json({ ok: true });
+    }
+
     if (!emailId || !sheetId) {
       console.warn(`[SES Notify] Missing emailId or sheetId. emailId: ${emailId}, sheetId: ${sheetId}`)
       return NextResponse.json({ ok: false, error: 'Missing emailId or sheetId in tags' }, { status: 200 })
@@ -83,8 +92,8 @@ export async function POST(req: NextRequest) {
     }
 
     return NextResponse.json({ ok: true })
-  } catch (err: unknown) {
-    console.error('[SES Notify] Error processing notification:', err)
+  } catch {
+    console.error('[SES Notify] Error processing notification')
     return NextResponse.json({ ok: false, error: 'Failed to process notification' }, { status: 500 })
   }
 }

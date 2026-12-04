@@ -9,6 +9,7 @@ import uuid
 import json
 import hashlib
 import hmac
+import http.client
 import re
 from html import escape, unescape
 from urllib.parse import urlencode, urlsplit, parse_qs
@@ -22,9 +23,9 @@ from unittest.mock import MagicMock, patch
 SOURCE = Path(__file__).resolve().parents[2] / 'lambda_processor' / 'handler.py'
 TREE = ast.parse(SOURCE.read_text(encoding='utf-8'))
 NAMESPACE = {'os': os, 'smtplib': smtplib, 'ssl': ssl, 'EmailMessage': EmailMessage, 'uuid': uuid, 'datetime': datetime, 'timezone': timezone, 'Dict': Dict, 'Any': Any,
-             'json': json, 'hashlib': hashlib, 'hmac': hmac, 're': re, 'escape': escape, 'unescape': unescape, 'urlencode': urlencode, 'urlsplit': urlsplit}
+             'json': json, 'hashlib': hashlib, 'hmac': hmac, 'http': http, 're': re, 'escape': escape, 'unescape': unescape, 'urlencode': urlencode, 'urlsplit': urlsplit}
 for node in TREE.body:
-    if isinstance(node, ast.FunctionDef) and node.name in ('personalize_html', 'lambda_handler', 'is_suppressed', 'send_email_smtp', 'escape_sheet_name', 'process_campaign_job', 'tracking_signing_key', 'assert_tracking_configured', 'signed_tracking_url', 'inject_open_pixel', 'wrap_links_with_tracking', 'add_view_in_browser_link'):
+    if isinstance(node, ast.FunctionDef) and node.name in ('process_durable_job', 'personalize_html', 'lambda_handler', 'is_suppressed', 'send_email_smtp', 'escape_sheet_name', 'process_campaign_job', 'tracking_signing_key', 'assert_tracking_configured', 'signed_tracking_url', 'inject_open_pixel', 'wrap_links_with_tracking', 'add_view_in_browser_link'):
         exec(compile(ast.Module(body=[node], type_ignores=[]), str(SOURCE), 'exec'), NAMESPACE)
 
 class WorkerTests(unittest.TestCase):
@@ -195,6 +196,112 @@ class QueueTests(unittest.TestCase):
     def test_processing_failure_raises_for_retry(self):
         with patch.dict(NAMESPACE, {'process_campaign_job': MagicMock(side_effect=ValueError('private failure'))}), self.assertRaisesRegex(RuntimeError, '^Campaign processing failed$'):
             NAMESPACE['lambda_handler']({'Records': [{'body': '{}'}]}, None)
+
+
+class DurableQueueTests(unittest.TestCase):
+    def setUp(self):
+        environment = patch.dict(os.environ, {'PERSISTENCE_MODE': 'postgres',
+            'REACHFLOW_APP_URL': 'https://app.example.invalid', 'WORKER_SECRET_TOKEN': 'test-worker-secret'}, clear=True)
+        environment.start()
+        self.addCleanup(environment.stop)
+        # Patch the actual transport for every test, including invalid-input tests.
+        transport = patch.object(http.client, 'HTTPSConnection')
+        self.transport = transport.start()
+        self.addCleanup(transport.stop)
+        tls = patch.object(ssl, 'create_default_context', return_value=MagicMock())
+        tls.start()
+        self.addCleanup(tls.stop)
+        self.connection = self.transport.return_value
+        self.response = self.connection.getresponse.return_value
+        self.response.status = 200
+        self.legacy = MagicMock()
+        self.sheet_update = MagicMock()
+        scope = patch.dict(NAMESPACE, {'process_campaign_job': self.legacy, 'update_campaign_status': self.sheet_update})
+        scope.start()
+        self.addCleanup(scope.stop)
+        self.message = {'version': 2, 'jobId': str(uuid.uuid4())}
+
+    def invoke(self, message=None):
+        return NAMESPACE['lambda_handler']({'Records': [{'body': json.dumps(self.message if message is None else message)}]}, None)
+
+    def test_v2_posts_only_id_with_auth_and_bounded_timeout(self):
+        result = self.invoke()
+        self.assertEqual(result['statusCode'], 200)
+        json.loads(result['body'])
+        self.transport.assert_called_once_with('app.example.invalid', port=None, timeout=30, context=unittest.mock.ANY)
+        args, kwargs = self.connection.request.call_args
+        self.assertEqual(args, ('POST', '/api/internal/email-jobs/process'))
+        self.assertEqual(json.loads(kwargs['body']), self.message)
+        self.assertEqual(kwargs['headers']['Authorization'], 'Bearer test-worker-secret')
+        self.connection.close.assert_called_once()
+        self.response.read.assert_not_called()
+        self.legacy.assert_not_called()
+
+    def test_non_200_and_redirects_retry_without_reading_or_logging_body(self):
+        for status in (201, 204, 301, 302, 307, 308, 400, 401, 429, 500, 503):
+            with self.subTest(status=status):
+                self.response.status = status
+                output = io.StringIO()
+                with redirect_stdout(output), self.assertRaisesRegex(RuntimeError, '^Campaign processing failed$'):
+                    self.invoke()
+                self.assertNotIn('test-worker-secret', output.getvalue())
+                self.response.read.assert_not_called()
+                self.sheet_update.assert_not_called()
+        self.assertEqual(self.transport.call_count, 11)
+
+    def test_network_timeout_is_generic_and_closes_connection(self):
+        self.connection.getresponse.side_effect = TimeoutError('private response secret')
+        output = io.StringIO()
+        with redirect_stdout(output), self.assertRaisesRegex(RuntimeError, '^Campaign processing failed$') as caught:
+            self.invoke()
+        self.assertNotIn('private', output.getvalue())
+        self.assertTrue(caught.exception.__suppress_context__)
+        self.connection.close.assert_called_once()
+
+    def test_invalid_messages_never_connect(self):
+        for message in ({'version': 2}, {'version': 2, 'jobId': 'not-a-uuid'},
+                        {'version': 2, 'jobId': 123}, {'version': 2.0, 'jobId': self.message['jobId']},
+                        {**self.message, 'smtpPassword': 'private'}, [], None):
+            with self.subTest(message=message), self.assertRaises(RuntimeError):
+                if message is None:
+                    NAMESPACE['lambda_handler']({'Records': [{'body': 'null'}]}, None)
+                else:
+                    self.invoke(message)
+        self.transport.assert_not_called()
+        self.legacy.assert_not_called()
+
+    def test_invalid_server_configuration_never_connects(self):
+        for url in ('', 'http://app.example.invalid', 'https://user:pass@app.example.invalid',
+                    'https://user@app.example.invalid', 'https://app.example.invalid/path',
+                    'https://app.example.invalid?secret=x', 'https://app.example.invalid#fragment',
+                    'https://app.example.invalid:bad', 'https://app.example.invalid\n',
+                    'https://app.example.invalid\\other'):
+            with self.subTest(url=url), patch.dict(os.environ, {'REACHFLOW_APP_URL': url}), self.assertRaises(RuntimeError):
+                self.invoke()
+        for secret in ('', 'secret\r\nInjected: value'):
+            with patch.dict(os.environ, {'WORKER_SECRET_TOKEN': secret}), self.assertRaises(RuntimeError):
+                self.invoke()
+        self.transport.assert_not_called()
+
+    def test_postgres_rejects_legacy_without_sheet_updates(self):
+        for message in ({'campaignId': 'old', 'trackingSheetId': 'sheet'}, {'version': 1}, {}):
+            with self.subTest(message=message), self.assertRaises(RuntimeError):
+                self.invoke(message)
+        self.legacy.assert_not_called()
+        self.sheet_update.assert_not_called()
+        self.transport.assert_not_called()
+
+    def test_default_sheets_still_dispatches_legacy(self):
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(self.invoke({'campaignId': 'old'})['statusCode'], 200)
+        self.legacy.assert_called_once_with({'campaignId': 'old'})
+        self.transport.assert_not_called()
+
+    def test_v2_in_sheets_mode_never_falls_back_to_legacy(self):
+        with patch.dict(os.environ, {'PERSISTENCE_MODE': 'sheets'}):
+            self.invoke()
+        self.legacy.assert_not_called()
+        self.transport.assert_called_once()
 
 
 class TrackingTests(unittest.TestCase):

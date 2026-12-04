@@ -1,3 +1,4 @@
+import { getPersistenceMode } from '@/lib/database/config';
 import { assertTrackingConfigured, appendTrackingPixel, wrapTrackingLinks, addTrackingViewLink } from '@/lib/tracking';
 import { isSuppressed, normalizeSpreadsheetId } from '@/lib/input-validation';
 import { NextResponse } from 'next/server';
@@ -238,6 +239,11 @@ export async function POST(request: Request) {
     const providerType = process.env.EMAIL_PROVIDER || 'smtp';
     if (providerType !== 'smtp' && providerType !== 'ses') {
       return NextResponse.json({ message: 'Configure EMAIL_PROVIDER as smtp or ses.' }, { status: 503 });
+    }
+
+    if (getPersistenceMode() === 'postgres') {
+      const { handleDatabaseCampaign } = await import('@/lib/database/bridge');
+      return handleDatabaseCampaign(request, body);
     }
 
     // Load server-side suppression state; client-provided flags cannot override it.

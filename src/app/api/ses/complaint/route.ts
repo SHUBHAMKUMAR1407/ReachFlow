@@ -1,3 +1,5 @@
+import { getAuthMode } from '@/lib/auth/mode';
+import { getPersistenceMode } from '@/lib/database/config';
 import { NextRequest } from 'next/server';
 import { markComplaint as markComplaintInSheet } from '@/lib/sheets';
 import { verifySnsSignature, handleSubscriptionConfirmation, extractSesEvent, parseSnsMessage } from '@/lib/sns-validator';
@@ -28,6 +30,11 @@ export async function POST(req: NextRequest) {
     const sheetIdHeader = sesEvent?.mail?.headers?.find((h) => h.name?.toLowerCase() === 'x-sheet-id');
     const emailId = emailIdHeader?.value;
     const sheetId = sheetIdHeader?.value;
+    if (emailId && getPersistenceMode() === 'postgres') {
+      const { recordProviderEvent } = await import('@/lib/database/events');
+      await recordProviderEvent(emailId, { type: 'COMPLAINED', provider: 'ses', providerEventId: body.MessageId!, providerMessageId: sesEvent.mail?.messageId });
+      if (!sheetId || getAuthMode() === 'users') return Response.json({ ok: true });
+    }
     await markComplaint(emailId, sheetId);
     return Response.json({ ok: true });
   } catch {

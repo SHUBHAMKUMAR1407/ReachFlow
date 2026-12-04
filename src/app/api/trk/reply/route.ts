@@ -1,5 +1,23 @@
+import { getPersistenceMode } from '@/lib/database/config';
 import { NextRequest, NextResponse } from 'next/server';
 import { markReplied } from '@/lib/sheets';
+
+async function markDatabaseReply(request: Request, emailId: unknown): Promise<NextResponse> {
+  const { getRequestWorkspaceContext, isUuid, AuthorizationError } = await import('@/lib/database/authorization');
+  try {
+    const context = await getRequestWorkspaceContext(request.headers, 'campaign:send');
+    if (typeof emailId !== 'string' || !isUuid(emailId)) return NextResponse.json({ error: 'Invalid email identifier' }, { status: 400 });
+    const { getDatabase } = await import('@/lib/database/client');
+    const job = await getDatabase().emailJob.findFirst({ where: { deliveryId: emailId, workspaceId: context.workspaceId }, select: { id: true } });
+    if (!job) return NextResponse.json({ error: 'Email not found' }, { status: 404 });
+    const { recordProviderEvent } = await import('@/lib/database/events');
+    await recordProviderEvent(emailId, { type: 'REPLIED', provider: 'operator', providerEventId: 'operator:' + emailId });
+    return NextResponse.json({ success: true });
+  } catch (error: unknown) {
+    return NextResponse.json({ error: 'Reply processing unavailable' }, { status: error instanceof AuthorizationError ? 403 : 503 });
+  }
+}
+
 
 /**
  * Mark email as replied
@@ -13,6 +31,7 @@ export async function GET(req: NextRequest) {
   const emailId = searchParams.get('emailId');
   const sheetId = searchParams.get('sheetId');
   const sheetName = searchParams.get('sheetName') || 'Sheet1';
+  if (getPersistenceMode() === 'postgres') return markDatabaseReply(req, emailId);
 
   if (!emailId || !sheetId) {
     return NextResponse.json(
@@ -54,6 +73,7 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     const { emailId, sheetId, sheetName } = body;
+    if (getPersistenceMode() === 'postgres') return markDatabaseReply(req, emailId);
 
     if (!emailId || !sheetId) {
       return NextResponse.json(

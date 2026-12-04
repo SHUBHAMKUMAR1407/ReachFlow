@@ -1,0 +1,539 @@
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum WorkspaceRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+enum EmailProvider {
+  SMTP
+  SES
+}
+
+enum CampaignStatus {
+  DRAFT
+  SCHEDULED
+  RUNNING
+  PAUSED
+  COMPLETED
+  CANCELLED
+}
+
+enum RecipientStatus {
+  PENDING
+  SENT
+  REPLIED
+  BOUNCED
+  COMPLAINED
+  UNSUBSCRIBED
+  SUPPRESSED
+  FAILED
+}
+
+enum EmailJobStatus {
+  PENDING
+  RETRY
+  CLAIMED
+  SENDING
+  SENT
+  FAILED
+  UNCERTAIN
+  SUPPRESSED
+}
+
+enum DeliveryAttemptStatus {
+  CLAIMED
+  SENDING
+  SENT
+  FAILED
+  UNCERTAIN
+  SUPPRESSED
+  EXPIRED
+}
+
+enum EmailEventType {
+  SENT
+  DELIVERED
+  OPENED
+  CLICKED
+  REPLIED
+  BOUNCED
+  COMPLAINED
+  UNSUBSCRIBED
+}
+
+enum SuppressionReason {
+  UNSUBSCRIBE
+  COMPLAINT
+  BOUNCE
+  MANUAL
+}
+
+model User {
+  id           String @id @default(uuid()) @db.Uuid
+  email        String @unique
+  name         String?
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @db.Timestamptz(3)
+  memberships  WorkspaceMember[]
+  emailVerified Boolean @default(false)
+  image        String?
+  sessions     Session[]
+  accounts     Account[]
+}
+
+model Session {
+  id                String @id @default(uuid()) @db.Uuid
+  token             String @unique
+  userId            String @db.Uuid
+  expiresAt         DateTime @db.Timestamptz(3)
+  createdAt         DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime @updatedAt @db.Timestamptz(3)
+  ipAddress         String?
+  userAgent         String?
+  activeWorkspaceId String? @db.Uuid
+  user              User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId, expiresAt])
+  @@index([expiresAt])
+}
+
+model Account {
+  id                    String @id @default(uuid()) @db.Uuid
+  userId                String @db.Uuid
+  accountId             String
+  providerId            String
+  password              String?
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime? @db.Timestamptz(3)
+  refreshTokenExpiresAt DateTime? @db.Timestamptz(3)
+  scope                 String?
+  createdAt             DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime @updatedAt @db.Timestamptz(3)
+  user                  User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@unique([providerId, accountId])
+  @@index([userId])
+}
+
+model Verification {
+  id         String @id @default(uuid()) @db.Uuid
+  identifier String
+  value      String
+  expiresAt  DateTime @db.Timestamptz(3)
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @db.Timestamptz(3)
+  @@index([identifier])
+  @@index([expiresAt])
+}
+
+model AuthRateBucket {
+  key         String @id
+  windowStart DateTime @db.Timestamptz(3)
+  requests    Int
+  @@index([windowStart])
+}
+
+model WorkspaceInvitation {
+  id          String @id @default(uuid()) @db.Uuid
+  workspaceId String @db.Uuid
+  email       String
+  role        WorkspaceRole @default(MEMBER)
+  tokenHash   String @unique
+  invitedBy   String @db.Uuid
+  expiresAt   DateTime @db.Timestamptz(3)
+  acceptedAt  DateTime? @db.Timestamptz(3)
+  revokedAt   DateTime? @db.Timestamptz(3)
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  @@index([workspaceId, email])
+  @@index([expiresAt])
+}
+
+model Workspace {
+  id           String @id @default(uuid()) @db.Uuid
+  name         String
+  slug         String @unique
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @db.Timestamptz(3)
+  members      WorkspaceMember[]
+  emailAccounts EmailAccount[]
+  contacts     Contact[]
+  contactLists ContactList[]
+  listMembers  ContactListMember[]
+  campaigns    Campaign[]
+  recipients   CampaignRecipient[]
+  templates    EmailTemplate[]
+  events       EmailEvent[]
+  followUpRules FollowUpRule[]
+  emailJobs    EmailJob[]
+  attempts     DeliveryAttempt[]
+  suppressions SuppressionEntry[]
+  unsubscribeTokens UnsubscribeToken[]
+  integrations IntegrationSetting[]
+  auditLogs    AuditLog[]
+  invitations  WorkspaceInvitation[]
+  preferences  Json @default("{}")
+}
+
+model WorkspaceMember {
+  id          String @id @default(uuid()) @db.Uuid
+  workspaceId String @db.Uuid
+  userId      String @db.Uuid
+  role        WorkspaceRole @default(MEMBER)
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  user        User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  auditLogs   AuditLog[]
+  @@unique([workspaceId, id])
+  @@unique([workspaceId, userId])
+  @@index([userId])
+}
+
+model EmailAccount {
+  id                   String @id @default(uuid()) @db.Uuid
+  workspaceId          String @db.Uuid
+  name                 String
+  provider             EmailProvider
+  fromEmail            String
+  fromName             String?
+  replyTo              String?
+  // Versioned authenticated-encryption envelope; never plaintext credentials.
+  encryptedCredentials String
+  active               Boolean @default(false)
+  createdAt            DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime @updatedAt @db.Timestamptz(3)
+  workspace            Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  campaigns            Campaign[]
+  jobs                 EmailJob[]
+  @@unique([workspaceId, id])
+  @@index([workspaceId, active])
+}
+
+model Contact {
+  id              String @id @default(uuid()) @db.Uuid
+  workspaceId     String @db.Uuid
+  email           String
+  normalizedEmail String
+  firstName       String?
+  lastName        String?
+  company         String?
+  attributes      Json @default("{}")
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime @updatedAt @db.Timestamptz(3)
+  workspace       Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  listMemberships ContactListMember[]
+  recipients      CampaignRecipient[]
+  unsubscribeTokens UnsubscribeToken[]
+  events          EmailEvent[]
+  @@unique([workspaceId, id])
+  @@unique([workspaceId, normalizedEmail])
+}
+
+model ContactList {
+  id          String @id @default(uuid()) @db.Uuid
+  workspaceId String @db.Uuid
+  name        String
+  description String?
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  members     ContactListMember[]
+  campaigns   Campaign[]
+  @@unique([workspaceId, id])
+  @@unique([workspaceId, name])
+}
+
+model ContactListMember {
+  id            String @id @default(uuid()) @db.Uuid
+  workspaceId   String @db.Uuid
+  contactListId String @db.Uuid
+  contactId     String @db.Uuid
+  createdAt     DateTime @default(now()) @db.Timestamptz(3)
+  workspace     Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  contactList   ContactList @relation(fields: [workspaceId, contactListId], references: [workspaceId, id], onDelete: Restrict)
+  contact       Contact @relation(fields: [workspaceId, contactId], references: [workspaceId, id], onDelete: Restrict)
+  @@unique([workspaceId, id])
+  @@unique([workspaceId, contactListId, contactId])
+  @@index([workspaceId, contactId])
+}
+
+model Campaign {
+  id              String @id @default(uuid()) @db.Uuid
+  workspaceId     String @db.Uuid
+  name            String
+  requestKey      String
+  contentHash     String
+  status          CampaignStatus @default(DRAFT)
+  emailAccountId  String? @db.Uuid
+  contactListId   String? @db.Uuid
+  emailTemplateId String? @db.Uuid
+  subject         String
+  htmlContent     String
+  textBody        String?
+  scheduledAt     DateTime? @db.Timestamptz(3)
+  startedAt       DateTime? @db.Timestamptz(3)
+  completedAt     DateTime? @db.Timestamptz(3)
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime @updatedAt @db.Timestamptz(3)
+  workspace       Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  emailAccount    EmailAccount? @relation(fields: [workspaceId, emailAccountId], references: [workspaceId, id], onDelete: Restrict)
+  contactList     ContactList? @relation(fields: [workspaceId, contactListId], references: [workspaceId, id], onDelete: Restrict)
+  emailTemplate   EmailTemplate? @relation(fields: [workspaceId, emailTemplateId], references: [workspaceId, id], onDelete: Restrict)
+  recipients      CampaignRecipient[]
+  followUpRules   FollowUpRule[]
+  @@unique([workspaceId, id])
+  @@unique([workspaceId, requestKey])
+  @@index([workspaceId, status, scheduledAt])
+  @@index([workspaceId, emailAccountId])
+  @@index([workspaceId, contactListId])
+  @@index([workspaceId, emailTemplateId])
+}
+
+model CampaignRecipient {
+  id           String @id @default(uuid()) @db.Uuid
+  workspaceId  String @db.Uuid
+  campaignId   String @db.Uuid
+  contactId    String @db.Uuid
+  // Stable public tracking identity, allocated once per campaign/contact.
+  emailId      String @unique @default(uuid()) @db.Uuid
+  personalization Json @default("{}")
+  // Immutable destination snapshot; Contact retains canonical identity.
+  normalizedEmail String
+  status       RecipientStatus @default(PENDING)
+  sentAt       DateTime? @db.Timestamptz(3)
+  repliedAt    DateTime? @db.Timestamptz(3)
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @db.Timestamptz(3)
+  workspace    Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  campaign     Campaign @relation(fields: [workspaceId, campaignId], references: [workspaceId, id], onDelete: Restrict)
+  contact      Contact @relation(fields: [workspaceId, contactId], references: [workspaceId, id], onDelete: Restrict)
+  jobs         EmailJob[]
+  events       EmailEvent[]
+  @@unique([workspaceId, id])
+  @@unique([workspaceId, campaignId, contactId])
+  @@index([workspaceId, contactId])
+  @@index([workspaceId, campaignId, status])
+}
+
+model EmailTemplate {
+  id          String @id @default(uuid()) @db.Uuid
+  workspaceId String @db.Uuid
+  name        String
+  subject     String
+  htmlBody    String
+  textBody    String?
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  campaigns   Campaign[]
+  followUpRules FollowUpRule[]
+  @@unique([workspaceId, id])
+  @@index([workspaceId, name])
+}
+
+model EmailEvent {
+  id                  String @id @default(uuid()) @db.Uuid
+  workspaceId         String @db.Uuid
+  dedupKey            String
+  campaignRecipientId String? @db.Uuid
+  contactId           String? @db.Uuid
+  emailJobId          String? @db.Uuid
+  type                EmailEventType
+  reason              String?
+  target              String?
+  provider            String?
+  providerEventId     String?
+  providerMessageId   String?
+  occurredAt          DateTime @default(now()) @db.Timestamptz(3)
+  metadata            Json @default("{}")
+  createdAt           DateTime @default(now()) @db.Timestamptz(3)
+  workspace           Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  campaignRecipient   CampaignRecipient? @relation(fields: [workspaceId, campaignRecipientId], references: [workspaceId, id], onDelete: Restrict)
+  contact             Contact? @relation(fields: [workspaceId, contactId], references: [workspaceId, id], onDelete: Restrict)
+  emailJob            EmailJob? @relation(fields: [workspaceId, emailJobId], references: [workspaceId, id], onDelete: Restrict)
+  @@unique([workspaceId, id])
+  @@unique([workspaceId, dedupKey])
+  @@unique([workspaceId, provider, providerEventId])
+  @@index([workspaceId, campaignRecipientId, occurredAt])
+  @@index([workspaceId, contactId, occurredAt])
+  @@index([workspaceId, emailJobId])
+  @@index([workspaceId, providerMessageId])
+}
+model FollowUpRule {
+  id              String @id @default(uuid()) @db.Uuid
+  workspaceId     String @db.Uuid
+  campaignId      String @db.Uuid
+  emailTemplateId String? @db.Uuid
+  stepKey         String
+  delaySeconds    Int
+  active          Boolean @default(true)
+  stopOnReply     Boolean @default(true)
+  subject         String?
+  htmlBody        String?
+  textBody        String?
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime @updatedAt @db.Timestamptz(3)
+  workspace       Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  campaign        Campaign @relation(fields: [workspaceId, campaignId], references: [workspaceId, id], onDelete: Restrict)
+  emailTemplate   EmailTemplate? @relation(fields: [workspaceId, emailTemplateId], references: [workspaceId, id], onDelete: Restrict)
+  @@unique([workspaceId, id])
+  @@unique([workspaceId, campaignId, stepKey])
+  @@index([workspaceId, emailTemplateId])
+}
+
+// Durable transactional outbox: insert in the campaign transaction, enqueue IDs only.
+model EmailJob {
+  id                  String @id @default(uuid()) @db.Uuid
+  workspaceId         String @db.Uuid
+  campaignRecipientId String @db.Uuid
+  emailAccountId      String @db.Uuid
+  stepKey             String @default("initial")
+  deliveryId          String @unique @default(uuid()) @db.Uuid
+  status              EmailJobStatus @default(PENDING)
+  attemptCount        Int @default(0)
+  maxAttempts         Int @default(3)
+  availableAt         DateTime @default(now()) @db.Timestamptz(3)
+  leaseToken          String? @db.Uuid
+  leaseExpiresAt      DateTime? @db.Timestamptz(3)
+  providerMessageId   String?
+  lastErrorCode       String?
+  sentAt              DateTime? @db.Timestamptz(3)
+  createdAt           DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime @updatedAt @db.Timestamptz(3)
+  workspace           Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  campaignRecipient   CampaignRecipient @relation(fields: [workspaceId, campaignRecipientId], references: [workspaceId, id], onDelete: Restrict)
+  emailAccount        EmailAccount @relation(fields: [workspaceId, emailAccountId], references: [workspaceId, id], onDelete: Restrict)
+  attempts            DeliveryAttempt[]
+  events              EmailEvent[]
+  @@unique([workspaceId, id])
+  @@unique([workspaceId, campaignRecipientId, stepKey])
+  @@index([status, availableAt])
+  @@index([status, leaseExpiresAt])
+  @@index([workspaceId, status, availableAt])
+  @@index([workspaceId, emailAccountId])
+  @@index([workspaceId, providerMessageId])
+}
+
+// Retains each claim's lease identity and outcome across retries and reconciliation.
+model DeliveryAttempt {
+  id                String @id @default(uuid()) @db.Uuid
+  workspaceId       String @db.Uuid
+  emailJobId        String @db.Uuid
+  attemptNumber     Int
+  leaseToken        String @db.Uuid
+  status            DeliveryAttemptStatus @default(CLAIMED)
+  startedAt         DateTime @default(now()) @db.Timestamptz(3)
+  leaseExpiresAt    DateTime @db.Timestamptz(3)
+  providerCalledAt  DateTime? @db.Timestamptz(3)
+  completedAt       DateTime? @db.Timestamptz(3)
+  providerMessageId String?
+  errorCode         String?
+  workspace         Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  emailJob          EmailJob @relation(fields: [workspaceId, emailJobId], references: [workspaceId, id], onDelete: Restrict)
+  @@unique([workspaceId, id])
+  @@unique([workspaceId, emailJobId, attemptNumber])
+  @@unique([workspaceId, leaseToken])
+  @@index([workspaceId, status, startedAt])
+}
+
+model SuppressionEntry {
+  id              String @id @default(uuid()) @db.Uuid
+  workspaceId     String @db.Uuid
+  normalizedEmail String
+  active          Boolean @default(true)
+  reason          SuppressionReason
+  source          String?
+  suppressedAt    DateTime @default(now()) @db.Timestamptz(3)
+  revokedAt       DateTime? @db.Timestamptz(3)
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime @updatedAt @db.Timestamptz(3)
+  workspace       Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  @@unique([workspaceId, id])
+  @@unique([workspaceId, normalizedEmail])
+  @@index([workspaceId, active])
+}
+
+model UnsubscribeToken {
+  id           String @id @default(uuid()) @db.Uuid
+  workspaceId  String @db.Uuid
+  contactId    String @db.Uuid
+  // Store SHA-256 hex only; raw bearer token is never persisted.
+  tokenHash    String @unique @db.VarChar(64)
+  expiresAt    DateTime? @db.Timestamptz(3)
+  usedAt       DateTime? @db.Timestamptz(3)
+  revokedAt    DateTime? @db.Timestamptz(3)
+  lastUsedAt   DateTime? @db.Timestamptz(3)
+  useCount     Int @default(0)
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+  workspace    Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  contact      Contact @relation(fields: [workspaceId, contactId], references: [workspaceId, id], onDelete: Restrict)
+  @@unique([workspaceId, id])
+  @@index([workspaceId, contactId])
+  @@index([expiresAt])
+}
+
+model IntegrationSetting {
+  id                   String @id @default(uuid()) @db.Uuid
+  workspaceId          String @db.Uuid
+  provider             String
+  active               Boolean @default(false)
+  externalId           String?
+  settingKey           String
+  // Non-secret integration metadata only; no credentials.
+  metadata             Json @default("{}")
+  createdAt            DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime @updatedAt @db.Timestamptz(3)
+  workspace            Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  @@unique([workspaceId, id])
+  @@unique([workspaceId, provider, settingKey])
+}
+
+model AuditLog {
+  id            String @id @default(uuid()) @db.Uuid
+  workspaceId   String @db.Uuid
+  actorMemberId String? @db.Uuid
+  // Historical actor identity survives membership removal; account deletion is disabled.
+  actorUserId   String? @db.Uuid
+  action        String
+  entityType    String
+  // Polymorphic audit identity, not an FK; survives resource deletion.
+  entityId      String?
+  // Redacted metadata only; never credentials or bearer tokens.
+  metadata      Json?
+  createdAt     DateTime @default(now()) @db.Timestamptz(3)
+  workspace     Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  actorMember   WorkspaceMember? @relation(fields: [workspaceId, actorMemberId], references: [workspaceId, id], onDelete: Restrict)
+  @@unique([workspaceId, id])
+  @@index([workspaceId, createdAt])
+  @@index([workspaceId, actorMemberId])
+  @@index([workspaceId, entityType, entityId])
+}
+
+// Parent migration SQL must add CHECK constraints (Prisma has no CHECK syntax):
+// EmailJob: attemptCount >= 0 AND maxAttempts > 0 AND attemptCount <= maxAttempts.
+// EmailJob: (leaseToken IS NULL) = (leaseExpiresAt IS NULL).
+// EmailJob: status NOT IN ('CLAIMED','SENDING') OR leaseToken IS NOT NULL.
+// EmailJob / FollowUpRule: length(btrim(stepKey)) > 0.
+// DeliveryAttempt: attemptNumber > 0 AND leaseExpiresAt > startedAt.
+// FollowUpRule: delaySeconds >= 0. UnsubscribeToken: useCount >= 0.
+// Contact / CampaignRecipient / SuppressionEntry: normalizedEmail = lower(btrim(normalizedEmail))
+//   AND length(normalizedEmail) > 0.
+// UnsubscribeToken: tokenHash ~ '^[0-9a-f]{64}$'.
+// Provider event ingestion must require BOTH provider and providerEventId when
+// deduplication is expected (PostgreSQL UNIQUE allows multiple NULL values).
+// Lease fencing, legal state transitions, pre-send suppression checks and
+// uncertain-outcome reconciliation remain transactional service responsibilities.
+
+// Campaign: length(btrim(requestKey)) > 0 AND length(btrim(contentHash)) > 0.
+// EmailEvent: length(btrim(dedupKey)) > 0.

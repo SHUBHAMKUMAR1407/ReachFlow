@@ -2,27 +2,27 @@
 
 **Smarter Outreach. Meaningful Connections.**
 
-ReachFlow is a professional email campaign management and automation platform built with Next.js with a four-step sending wizard, SMTP or Amazon SES delivery, Google Sheets tracking, and optional reply scanning and AI follow-ups. It is an evolving single-operator application, not a completed multi-tenant service.
+ReachFlow is a professional email campaign management and automation platform built with Next.js, a four-step sending wizard, SMTP or Amazon SES delivery, signed tracking, and optional reply scanning and AI follow-ups. PostgreSQL mode now includes verified user authentication, workspace membership and persistent delivery infrastructure. Legacy Google Sheets operation remains isolated behind operator authentication. Deployment and security limitations are recorded in [Authentication report](AUTHENTICATION_REPORT.md); this is not a production-readiness certification.
 
 ## Getting started
 
-1. Follow [Environment setup](ENVIRONMENT_SETUP.md) and copy `.env.example` to `.env.local`, replacing placeholders privately.
-2. Set `APP_AUTH_USER` and `APP_AUTH_PASSWORD`. Temporary HTTP Basic Auth in `src/proxy.ts` fails closed in every environment when either is missing.
-3. Run `npm ci`, then `npm run dev`, and open `http://localhost:3000` using the operator credentials.
-4. Follow [Google Sheets setup](GOOGLE_SHEETS_SETUP.md) before a Sheets-backed campaign. Use controlled recipients for delivery tests.
+1. Follow [Environment setup](ENVIRONMENT_SETUP.md). Copy `.env.example` only if `.env.local` does not already exist; replace placeholders privately.
+2. For user authentication, configure `AUTH_MODE=users`, `PERSISTENCE_MODE=postgres`, a dedicated local database, `AUTH_SECRET`, `AUTH_URL` and development-only authentication email capture. Run `npm ci` and `npm run db:migrate` against that local database.
+3. Run `npm run dev`, register at `/register`, verify the captured email, then sign in at `/login`. Workspace and security settings are at `/settings`. Configure mail host allowlists and deliberate scheduler operation before campaign sending.
+4. Existing legacy installations instead explicitly use `AUTH_MODE=operator` with `APP_AUTH_USER`/`APP_AUTH_PASSWORD` and their selected storage mode. User sessions cannot access shared legacy Sheets/configuration routes. Follow [Google Sheets setup](GOOGLE_SHEETS_SETUP.md) only for an intentionally configured operator integration.
 
-Use a runtime compatible with the installed Next.js 16 release; Node 22 LTS is the setup baseline. The manifest uses React 19. Older README references to Next.js 15 and Node 18 are obsolete.
+Use Node 22.12+ in the tested Node 22 line. The project uses Next.js 16, React 19 and Prisma 7. Install/build generate the client but never migrate a database. No populated local credentials are committed.
 
 ## Existing versus planned
 
 | Area | Implemented in source | Remaining work |
 | --- | --- | --- |
-| Campaign wizard | Provider settings, CSV/Sheets recipients, visual/HTML editor, review and send | Persistent drafts and tenant accounts |
-| Delivery | Nodemailer SMTP, SES adapter, synchronous send or SQS enqueue | Durable idempotency and unified retry policy |
-| Tracking | Pixels, click redirects, reply marking, SNS/SES events | Signed tracking links and reliable event ledger |
-| Sheets | Recipient import, event state, CampaignJobs and optional master registry | Schema migration and transactional storage |
+| Campaign wizard | Provider settings, CSV/legacy Sheets recipients, visual/HTML editor, review and send; persisted PostgreSQL campaigns/accounts | Reusable assigned sender management and draft-management UI |
+| Delivery | SMTP/SES adapters; PostgreSQL durable jobs, fenced leases, bounded retries and ID-only SQS dispatch; legacy Sheets sending retained | Provider reconciliation for UNCERTAIN outcomes and operational UI; no exactly-once claim |
+| Tracking | HMAC-signed pixels/clicks, replies, verified SNS/SES and deduplicated PostgreSQL event ledger | Signing-key rotation/retention and historical migration |
+| Sheets | Isolated operator integration, explicit contact-import/report-export adapters | Ownership-aware registered-user integration and reviewed history migration |
 | Automation | IMAP scanning, scheduled/template/Gemini follow-ups | Unified sequence policy and human approval inbox |
-| Access | Temporary single-operator Basic Auth | Tenant isolation, roles, sessions and audit history |
+| Access | Verified user/password registration, reset, database sessions, optional Google OAuth, workspaces/roles/invitations and audit infrastructure; isolated legacy Basic Auth | Independent staging security review, RLS, trusted-ingress abuse protection, MFA and operational controls |
 
 `vercel.json` currently has an empty `crons` array. Automation is not enabled by the presence of scheduler examples. Reply checking records mailbox state; scheduled follow-ups can still send after recorded replies. Read [AI behavior](AI_FOLLOWUP_GUIDE.md) before scheduling.
 
@@ -31,7 +31,7 @@ Use a runtime compatible with the installed Next.js 16 release; Node 22 LTS is t
 | Path | Responsibility |
 | --- | --- |
 | `src/app/page.tsx`, `src/app/layout.tsx` | App entry, layout and branding |
-| `src/proxy.ts` | Operator gate and explicit public route exceptions |
+| `src/proxy.ts`, `src/lib/auth/` | Mutually exclusive user/operator access, sessions, email, workspace services and durable auth limits |
 | `src/components/wizard/01-StepSmtpConfig.tsx` | Provider and mailbox configuration |
 | `src/components/wizard/02-StepRecipients.tsx` | Recipient import |
 | `src/components/wizard/03-StepEmailDesigner.tsx` | Design step |

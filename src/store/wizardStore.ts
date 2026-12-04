@@ -134,6 +134,8 @@ interface WizardState {
   step: number;
   setStep: (step: number) => void;
 
+  persistenceMode: 'sheets' | 'postgres';
+  setPersistenceMode: (mode: 'sheets' | 'postgres') => void;
   emailProvider: 'smtp' | 'ses';
   setEmailProvider: (provider: 'smtp' | 'ses') => void;
 
@@ -184,6 +186,8 @@ export const useWizardStore = create<WizardState>((set) => ({
   step: 1,
   setStep: (step) => set({ step }),
 
+  persistenceMode: 'sheets',
+  setPersistenceMode: (persistenceMode) => set({ persistenceMode }),
   emailProvider: 'smtp',
   setEmailProvider: (provider) => set({ emailProvider: provider }),
 

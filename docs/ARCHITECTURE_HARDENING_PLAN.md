@@ -1,6 +1,32 @@
 ﻿# ReachFlow architecture hardening plan
 
-This plan is deliberately not implemented using process memory or Google Sheets locks. Signed public tracking is implemented in this phase. The following work needs persistent application data and explicit ownership contracts.
+Updated 2026-12-04 after Phase 4. The PostgreSQL foundation below is implemented and tested against a real isolated PostgreSQL 17.7 instance. It is explicitly opt-in; default Sheets behavior and its limitations remain. No process-memory delivery ledger or Sheets lock substitutes for database persistence. The sections below retain the target design and identify work still needed before a shared production service.
+
+## Phase 5 authentication progress
+
+Better Auth now supplies verified email/password registration, scrypt hashing, database sessions, logout/revocation, single-use reset and optional Google OAuth with account linking disabled. Personal workspaces, member invitations, workspace selection/preferences, locked owner transfer and profile/security settings are implemented. User-mode requests derive their active workspace from a verified database session and recheck membership. PostgreSQL defaults to user auth unless legacy operator mode is explicitly selected; the example configuration retains explicit operator mode for existing installations.
+
+The legacy operator gate remains isolated, not a fallback for user sessions. Registered users cannot access shared Sheets, global mailbox credentials or diagnostic APIs. User-mode tracking/SNS paths do not update shared Sheets. SMTP/IMAP egress requires a deployment-owned hostname allowlist, SES needs a trusted workspace sender grant, and credential validation uses TLS. Durable authentication counters enforce limits across app instances without trusting spoofable IP headers. Normal follow-up cron enumerates persisted verified-owner workspaces in oldest-drain order and rechecks each membership; IMAP's existing global-mailbox cron remains explicitly bound to one configured workspace.
+
+Both npm audit scopes report zero advisories after compatible updates, a necessary Nodemailer major security update, removal of two confirmed unused dependencies and scoped transitive fixes. See [Phase 5 report](../AUTHENTICATION_REPORT.md) for exact evidence, tests and remaining limitations. No production services were provisioned or accessed.
+
+Next priorities: independently review the session/tenant boundary, add trusted-ingress abuse controls and security monitoring, implement retention and key rotation, provide per-workspace IMAP/account provisioning and controlled SES administration, add RLS defense and reconcile uncertain deliveries. Complete browser/assistive-technology testing and live OAuth/mail/pooling validation only in an authorized controlled environment. Account deletion remains disabled pending ownership/retention design.
+
+## Phase 4 implementation status (historical baseline)
+
+| Area | Implemented | Remaining |
+| --- | --- | --- |
+| Persistent foundation | Prisma 7, 18 models, workspace composite foreign keys, reviewed initial migration, fictional guarded seed, pooled server-only client | Managed service provisioning, production backup/restore rehearsal and deployment approval |
+| Tenant boundary | Server-bound operator membership, owner/admin/member permissions, branded contexts, live membership rechecks, scoped repositories and real cross-workspace tests | User sessions, invitation/recovery, tenant-aware control plane, RLS and cross-tenant admin audit policy |
+| Durable delivery | Campaign/job atomic creation, request idempotency, unique recipient/step identity, fenced leases, bounded retries, uncertain state, ID-only v2 SQS dispatch | Automated provider reconciliation, operational retry/review UI, load testing, queue-age/DLQ alerts |
+| Suppression | Persistent workspace/address suppression, hash-only random unsubscribe tokens, read-only GET and idempotent POST, bounce/complaint history, import provenance, admission-time checks | Controlled resubscription, retention, consent policy and standardized one-click contract before advertising headers |
+| Tracking and replies | Existing HMAC v1 unchanged; persistent deduplicated events; DB reply adapter; reply/suppression lock race regression | Signing-key rotation/version management, historical backfill and long-lived token policy |
+| Credentials | AES-256-GCM account envelope with workspace/account AAD, separate environment key, allowlisted account responses, no credentials in v2 queue | Managed secrets integration, key rotation/re-encryption workflow, account management UI |
+| Sheets compatibility | Default implementation retained, explicit scoped contact-import/report-export interfaces, positive suppression imports retained | Reviewed campaign-history migration, consent reconciliation and optional controlled synchronization |
+
+Dependencies: user authentication must produce a trusted user identity before selecting memberships; it must not accept a client workspace as authority. Workers resolve tenant/account from the job, while cron remains bound to the configured operator workspace. Every campaign is now persisted before its SQS wake-up. The authenticated recurring outbox drain is required even when SQS is enabled, for missed wake-ups and expired-lease recovery. Campaign admission requires a recent successful workspace drain heartbeat; this is not proof of future availability. No schedules have been enabled.
+
+Real integration tests cover simultaneous claims, duplicate enqueue/replay, crash lease recovery, ambiguous send outcomes, cross-workspace reads/foreign keys, revoked membership, concurrent unsubscribe/provider/tracking events, suppression imports and a reply committed while admission waits for its lock. A provider accepting mail before the outcome commits is still unavoidably uncertain. See [Phase 4 evidence and rollout](../DATABASE_ARCHITECTURE_REPORT.md).
 
 ## 1. Durable delivery and idempotency
 
@@ -16,7 +42,7 @@ Acceptance tests: simultaneous workers claim one send; queue replay does not res
 
 Create a tenant-scoped suppression table keyed by normalized recipient identity, with reason, source, creation time and audit history. Unsubscribe, complaint, permanent bounce and operator suppression must converge on this table. Define global-versus-list suppression policy explicitly; a reply is not itself consent to more follow-ups.
 
-Use a signed, stable recipient/list token independent of mutable tracking emailId or spreadsheet row numbers. A GET link renders a confirmation page without mutation so link scanners do not unsubscribe recipients inadvertently. A deliberate POST persists an idempotent suppression; implement and test the standardized one-click POST contract before advertising it through List-Unsubscribe headers. Never use a placeholder URL as a working unsubscribe claim.
+Use a stable contact capability independent of mutable tracking emailId or spreadsheet row numbers. Phase 4 implements random 256-bit tokens stored only as hashes, bound to workspace/contact; later campaigns do not invalidate old tokens. A GET link renders a confirmation page without mutation so link scanners do not unsubscribe recipients inadvertently. A deliberate POST persists an idempotent suppression; implement and test the standardized one-click POST contract before advertising it through List-Unsubscribe headers. Never use a placeholder URL as a working unsubscribe claim.
 
 Check authoritative suppression at job creation and immediately before each initial/follow-up send across SMTP and SES. Import existing Sheets suppression flags with provenance and reconcile SES bounce/complaint events. Provide a controlled resubscription process and retention policy.
 
@@ -40,4 +66,15 @@ Unify follow-up stop/delay policy and support distributed scheduling leases. Per
 
 TRACKING_SIGNING_SECRET must contain at least 32 random UTF-8 bytes and match on Next.js and the Python worker. Version 1 HMAC-SHA256 binds action, emailId, spreadsheet, tab and click target using compact UTF-8 JSON. It authorizes that exact observation or redirect, not tenant access or email delivery. Signed links can still be replayed and transferred. Keep HTTPS and treat tokens as bearer capabilities.
 
-Unsigned historical pixels still return an image but cannot write state; unsigned historical click links now return 403. Changing the signing secret invalidates previously signed links. Plan rollout and any controlled reissue deliberately; there is no insecure legacy bypass. Long-lived observation links have no timestamp expiry in this phase; key versioning/rotation and a durable event ledger should be designed together.
+Unsigned historical pixels still return an image but cannot write state; unsigned historical click links return 403. Changing the signing secret invalidates previously signed links. Plan rollout and any controlled reissue deliberately; there is no insecure legacy bypass. Long-lived observation links have no timestamp expiry. PostgreSQL now supplies the durable event ledger; key versioning/rotation remains outstanding. Signed historical Sheets links retain their signed storage selector and can still update Sheets while that integration is configured.
+
+## Controlled rollout and next phase
+
+1. Review the migration and configure a dedicated PostgreSQL instance, separate migration/runtime roles, TLS/pooling and encrypted backup/restore procedures. Run migrations explicitly; install/build never deploy them.
+2. Create real users/workspaces/memberships through a trusted administrative process. Keep the operator Basic gate. Configure a separately backed-up encryption key and the operator UUID binding. Never seed production.
+3. Stop campaign admission and schedules; reconcile outstanding legacy jobs and uncertain provider outcomes. Do not reinterpret v1 recipient payloads as v2 jobs. No data is imported automatically.
+4. For a controlled workspace, explicitly import contacts and positive suppression flags, reconcile consent/history, and validate reports. Campaign-history migration needs a reviewed mapping and dry run before any bulk import.
+5. Review/enable recurring authenticated outbox draining and optional v2 SQS dispatch only after deployment approval. Observe a successful drain heartbeat before accepting campaigns. Monitor pending age, attempts, UNCERTAIN jobs and the DLQ. Provider tests require separate authorization and controlled recipients.
+6. Implement session authentication, tenant selection/invitations and account-management services using the existing ownership layer. Add RLS defense, rate limits, managed-key rotation, controlled resubscription and operational reconciliation before shared public access.
+
+Rollback is operational: disable admission and dispatch, stop schedules, inventory DB and queue states, reconcile SENDING/UNCERTAIN work, and preserve the database for audit. Switching to Sheets does not move pending DB jobs or make an uncertain send safe to replay. This migration has no destructive down script; use reviewed forward migrations or a tested restore procedure.

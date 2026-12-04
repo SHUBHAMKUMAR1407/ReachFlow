@@ -1,6 +1,9 @@
 import { WizardController } from '@/components/wizard/WizardController';
 import { Send, Sparkles } from 'lucide-react';
 import Link from 'next/link';
+import { getAuthMode } from '@/lib/auth/mode';
+
+export const dynamic = 'force-dynamic';
 
 export default function HomePage() {
   return (
@@ -11,7 +14,7 @@ export default function HomePage() {
           <span className="flex size-10 items-center justify-center rounded-xl bg-primary text-primary-foreground"><Send className="size-5" aria-hidden="true" /></span>
           <span>Reach<span className="text-primary">Flow</span></span>
         </Link>
-        <span className="text-xs text-muted-foreground sm:text-sm">Your outreach workspace</span>
+        {getAuthMode() === 'users' ? <Link href="/settings" className="text-sm text-primary hover:underline">Workspace &amp; settings</Link> : <span className="text-xs text-muted-foreground sm:text-sm">Your outreach workspace</span>}
       </header>
       <section className="mx-auto max-w-4xl py-10 sm:py-14">
         <p className="mb-4 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.18em] text-primary"><Sparkles className="size-4" aria-hidden="true" />Make every connection count</p>

@@ -1,8 +1,8 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
 Description: >
-  Email campaign system with async processing using SQS and Lambda.
-  Campaign jobs are queued via Next.js API, processed by Lambda, with status tracked in Google Sheets.
+  ReachFlow email campaign processing using SQS and Lambda.
+  Sheets mode processes legacy campaigns; PostgreSQL mode dispatches durable job IDs to the authenticated application worker.
 
 Globals:
   Function:
@@ -63,6 +63,9 @@ Resources:
           GOOGLE_SERVICE_ACCOUNT_KEY: !Ref ParamGoogleServiceAccountKey
           NEXT_PUBLIC_BASE_URL: !Ref ParamBaseUrl
           TRACKING_SIGNING_SECRET: !Ref ParamTrackingSigningSecret
+          PERSISTENCE_MODE: !Ref PersistenceMode
+          REACHFLOW_APP_URL: !Ref AppUrl
+          WORKER_SECRET_TOKEN: !Ref WorkerSecret
       Policies:
         # SES permissions
         - Statement:
@@ -82,6 +85,20 @@ Resources:
             Resource: !GetAtt CampaignQueue.Arn
 
 Parameters:
+  PersistenceMode:
+    Type: String
+    Default: sheets
+    AllowedValues: [sheets, postgres]
+    Description: Drain legacy queues before postgres cutover; legacy messages then retry to DLQ.
+  AppUrl:
+    Type: String
+    Default: ''
+    Description: HTTPS application origin for durable job processing, without credentials or a path.
+  WorkerSecret:
+    Type: String
+    NoEcho: true
+    Default: ''
+    Description: Shared bearer secret for the internal durable job endpoint.
   ParamTrackingSigningSecret:
     Type: String
     NoEcho: true

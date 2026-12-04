@@ -1,3 +1,4 @@
+import { getPersistenceMode } from '@/lib/database/config';
 import { NextResponse } from 'next/server';
 
 /**
@@ -14,6 +15,7 @@ export async function GET() {
     if (smtpHost && smtpUser) {
       return NextResponse.json({
         configured: true,
+        persistenceMode: getPersistenceMode(),
         config: {
           host: smtpHost,
           port: smtpPort ? parseInt(smtpPort, 10) : 587,
@@ -26,6 +28,7 @@ export async function GET() {
 
     return NextResponse.json({
       configured: false,
+      persistenceMode: getPersistenceMode(),
       message: 'SMTP not configured via environment variables',
     });
   } catch {

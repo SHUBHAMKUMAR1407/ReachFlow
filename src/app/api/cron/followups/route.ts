@@ -1,3 +1,4 @@
+import { getPersistenceMode } from '@/lib/database/config';
 import { assertTrackingConfigured, appendTrackingPixel, wrapTrackingLinks } from '@/lib/tracking';
 import { normalizeSpreadsheetId } from '@/lib/input-validation';
 import { isTrue } from '@/lib/input-validation';
@@ -556,6 +557,11 @@ async function handleFollowups(body: unknown) {
       return NextResponse.json({
         error: 'Tracking configuration unavailable. Configure TRACKING_SIGNING_SECRET with at least 32 bytes and NEXT_PUBLIC_BASE_URL with a valid HTTP(S) origin.',
       }, { status: 503 });
+    }
+
+    if (getPersistenceMode() === 'postgres') {
+      const { runDatabaseAutomation } = await import('@/lib/database/automation');
+      return NextResponse.json(await runDatabaseAutomation({ useAI: body.useAI !== false }));
     }
 
     // Automatic GET workflows use server SMTP settings.

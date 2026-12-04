@@ -46,7 +46,8 @@ export class SESProvider implements EmailProvider {
         message.headers['In-Reply-To'] || 
         message.headers['References'] ||
         message.headers['Thread-Index'] ||
-        message.headers['Thread-Topic']
+        message.headers['Thread-Topic'] ||
+        message.headers['Message-ID']
       );
 
       if (hasThreadingHeaders) {

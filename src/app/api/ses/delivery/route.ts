@@ -1,3 +1,5 @@
+import { getAuthMode } from '@/lib/auth/mode';
+import { getPersistenceMode } from '@/lib/database/config';
 import { NextRequest } from 'next/server';
 import { markDelivered } from '@/lib/sheetsClient';
 
@@ -30,6 +32,11 @@ export async function POST(req: NextRequest) {
     const sheetIdHeader = sesEvent?.mail?.headers?.find((h) => h.name?.toLowerCase() === 'x-sheet-id');
     const emailId = emailIdHeader?.value;
     const sheetId = sheetIdHeader?.value;
+    if (emailId && getPersistenceMode() === 'postgres') {
+      const { recordProviderEvent } = await import('@/lib/database/events');
+      await recordProviderEvent(emailId, { type: 'DELIVERED', provider: 'ses', providerEventId: body.MessageId!, providerMessageId: sesEvent.mail?.messageId });
+      if (!sheetId || getAuthMode() === 'users') return Response.json({ ok: true });
+    }
     await updateDelivered(emailId, sheetId);
     return Response.json({ ok: true });
   } catch {

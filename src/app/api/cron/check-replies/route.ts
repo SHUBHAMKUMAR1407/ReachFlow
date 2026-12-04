@@ -1,3 +1,4 @@
+import { getPersistenceMode } from '@/lib/database/config';
 import { normalizeSpreadsheetId } from '@/lib/input-validation';
 import { NextRequest, NextResponse } from 'next/server';
 import { getRecipientsFromSheet, markReplied, findRowByEmailId, findRowByEmail, getSheetsClient, escapeSheetName, getActiveCampaigns, CampaignConfig, updateMasterSpreadsheetStatus } from '@/lib/sheets';
@@ -75,7 +76,10 @@ async function processCampaignReplies(
   
 
   // Get all recipients from sheet to build email -> emailId mapping
-  const recipientsData = await getRecipientsFromSheet(spreadsheetId, sheetName);
+  const persistent = getPersistenceMode() === 'postgres';
+  const recipientsData = persistent
+    ? await (await import('@/lib/database/replies')).getDatabaseReplyRecipients(spreadsheetId)
+    : await getRecipientsFromSheet(spreadsheetId, sheetName);
   const recipients = recipientsData.recipients || [];
   const headers = recipientsData.headers || [];
   
@@ -405,6 +409,11 @@ async function processCampaignReplies(
                 
 
                 try {
+                  if (persistent && emailId) {
+                    const { recordDatabaseReply } = await import('@/lib/database/replies');
+                    await recordDatabaseReply(emailId, replyMessageId, replyContent);
+                    results.marked++;
+                  } else {
                   let success = false;
                   let rowNum: number | null = null;
                   let actualEmailId: string | undefined = emailId;
@@ -448,6 +457,7 @@ async function processCampaignReplies(
                     }
                   }
 
+                  }
                   // Note: Follow-up will be sent by cron job 2 minutes after reply is detected
                 } catch {
                   const errorMsg = 'Campaign processing failed';
@@ -535,7 +545,10 @@ async function handleCheckReplies(body: unknown) {
     
     let campaigns: CampaignConfig[] = [];
     
-    if (spreadsheetId) {
+    if (getPersistenceMode() === 'postgres') {
+      const { getDatabaseReplyCampaigns } = await import('@/lib/database/replies');
+      campaigns = await getDatabaseReplyCampaigns();
+    } else if (spreadsheetId) {
       // Single spreadsheet mode (backward compatible)
       campaigns = [{ spreadsheetId: normalizeSpreadsheetId(spreadsheetId), sheetName: sheetName || process.env.DEFAULT_SHEET_NAME }];
     } else if (masterSpreadsheetId) {

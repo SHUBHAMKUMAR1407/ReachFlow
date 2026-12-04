@@ -1,6 +1,11 @@
 import { NextResponse } from 'next/server';
 import nodemailer from 'nodemailer';
 import Imap from 'imap';
+import { getAuthMode } from '@/lib/auth/mode';
+import { assertTenantEmailHost } from '@/lib/auth/email-policy';
+import { getRequestWorkspaceContext } from '@/lib/database/authorization';
+import { consumeAuthLimit } from '@/lib/auth/rate-limit';
+import { getDatabase } from '@/lib/database/client';
 
 interface SmtpConfig { host: string; port: number; user: string; pass: string; }
 interface ImapConfig { host: string; port: number; user: string; pass: string; }
@@ -14,10 +19,21 @@ interface RequestBody {
 export async function POST(request: Request) {
     try {
         const { provider, smtpConfig, imapConfig: providedImapConfig } = await request.json() as RequestBody;
+        const users = getAuthMode() === 'users';
+        if (users) {
+            const context = await getRequestWorkspaceContext(request.headers, 'account:manage');
+            if (!await consumeAuthLimit('connection-test', context.userId, 5, 600)) return NextResponse.json({ error: 'Please try later' }, { status: 429 });
+            if (provider === 'ses') {
+                const grant = await getDatabase().integrationSetting.findUnique({ where: { workspaceId_provider_settingKey: { workspaceId: context.workspaceId, provider: 'ses', settingKey: 'verified-sender' } } });
+                if (!grant?.active || !grant.externalId) return NextResponse.json({ error: 'Workspace SES identity has not been provisioned' }, { status: 403 });
+            } else if (!smtpConfig && !providedImapConfig) return NextResponse.json({ error: 'Provide your own email account configuration' }, { status: 400 });
+            if (smtpConfig) assertTenantEmailHost(smtpConfig.host, smtpConfig.port, 'smtp');
+            if (providedImapConfig) assertTenantEmailHost(providedImapConfig.host, providedImapConfig.port, 'imap');
+        }
         
         // If IMAP config not provided, try to load from environment variables
         let imapConfig = providedImapConfig;
-        if (!imapConfig || !imapConfig.host || !imapConfig.user) {
+        if (!users && (!imapConfig || !imapConfig.host || !imapConfig.user)) {
             const envImapHost = process.env.IMAP_HOST;
             const envImapUser = process.env.IMAP_USER;
             const envImapPass = process.env.IMAP_PASS;
@@ -86,7 +102,7 @@ export async function POST(request: Request) {
                         host: imapConfig.host,
                         port: imapConfig.port || 993,
                         tls: true,
-                        tlsOptions: { rejectUnauthorized: false },
+                        tlsOptions: { rejectUnauthorized: true },
                         connTimeout: 10000,
                         authTimeout: 5000,
                     });
@@ -147,7 +163,7 @@ export async function POST(request: Request) {
                     host: imapConfig.host,
                     port: imapConfig.port || 993,
                     tls: true,
-                    tlsOptions: { rejectUnauthorized: false },
+                    tlsOptions: { rejectUnauthorized: true },
                     connTimeout: 10000,
                     authTimeout: 5000,
                 });
@@ -232,7 +248,7 @@ export async function POST(request: Request) {
                     host: imapConfig.host,
                     port: imapConfig.port || 993,
                     tls: true,
-                    tlsOptions: { rejectUnauthorized: false },
+                    tlsOptions: { rejectUnauthorized: true },
                     connTimeout: 10000,
                     authTimeout: 5000,
                 });

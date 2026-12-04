@@ -98,7 +98,7 @@ export function InlineRichTextEditor({ initialContent, onUpdate, onBlur }: Inlin
                     </Button>
                     <input
                         type="color"
-                        onInput={(event: React.ChangeEvent<HTMLInputElement>) => editor.chain().focus().setColor(event.target.value).run()}
+                        onInput={event => { editor.chain().focus().setColor(event.currentTarget.value).run(); }}
                         value={editor.getAttributes('textStyle').color || '#000000'}
                         className="w-8 h-8 p-1 bg-transparent border-none cursor-pointer"
                         title="Text Color"

@@ -23,7 +23,7 @@ export function StepSmtpConfig({ onNext }: { onNext: () => void }) {
     smtpConfig, setSmtpConfig, 
     imapConfig, setImapConfig,
     areConnectionsVerified, setConnectionsVerified,
-    emailProvider, setEmailProvider
+    emailProvider, setEmailProvider, setPersistenceMode
   } = useWizardStore();
   
   const [isLoading, setIsLoading] = useState(false);
@@ -85,6 +85,8 @@ export function StepSmtpConfig({ onNext }: { onNext: () => void }) {
       try {
         const response = await fetch('/api/smtp-config');
         const data = await response.json();
+        // Display hint only; workspace authorization and storage mode stay server controlled.
+        setPersistenceMode(data.persistenceMode === 'postgres' ? 'postgres' : 'sheets');
         
         if (data.configured && data.config) {
           setSmtpFromEnv(true);
@@ -105,7 +107,7 @@ export function StepSmtpConfig({ onNext }: { onNext: () => void }) {
     };
 
     loadSmtpConfig();
-  }, [setSmtpConfig]);
+  }, [setSmtpConfig, setPersistenceMode]);
 
   const handleTestImap = async () => {
     // If IMAP is from env, we don't need to send password (it's server-side)

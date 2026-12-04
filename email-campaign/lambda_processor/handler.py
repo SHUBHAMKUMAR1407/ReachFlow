@@ -10,6 +10,7 @@ import smtplib
 import ssl
 import hashlib
 import hmac
+import http.client
 from html import escape, unescape
 from email.message import EmailMessage
 import re
@@ -848,6 +849,49 @@ def process_campaign_job(job: Dict[str, Any]) -> Dict[str, Any]:
     print(f"Campaign completed: {results['sent']} sent, {results['failed']} failed, {results['suppressed']} suppressed")
     return results
 
+def process_durable_job(message):
+    """Dispatch IDs only. HTTPSConnection never follows HTTP redirects."""
+    if (not isinstance(message, dict) or set(message) != {'version', 'jobId'}
+            or type(message.get('version')) is not int or message['version'] != 2
+            or not isinstance(message.get('jobId'), str)
+            or not re.fullmatch(r'[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}', message['jobId'])):
+        raise ValueError('Invalid durable job message')
+    raw_url = os.environ.get('REACHFLOW_APP_URL', '')
+    secret = os.environ.get('WORKER_SECRET_TOKEN', '')
+    try:
+        base = urlsplit(raw_url)
+        port = base.port
+        if (base.scheme != 'https' or not base.hostname or base.username is not None
+                or base.password is not None or base.path not in ('', '/')
+                or base.query or base.fragment or '?' in raw_url or '#' in raw_url
+                or any(character.isspace() or ord(character) < 32 for character in raw_url)
+                or '\\' in raw_url or not secret
+                or any(ord(character) < 33 or ord(character) > 126 for character in secret)):
+            raise ValueError()
+    except ValueError:
+        raise ValueError('Invalid durable worker configuration') from None
+    connection = None
+    try:
+        connection = http.client.HTTPSConnection(base.hostname, port=port, timeout=30,
+                                                 context=ssl.create_default_context())
+        connection.request('POST', '/api/internal/email-jobs/process',
+                           body=json.dumps({'version': 2, 'jobId': message['jobId']}, separators=(',', ':')).encode('utf-8'),
+                           headers={'Content-Type': 'application/json', 'Authorization': 'Bearer ' + secret})
+        response = connection.getresponse()
+        # Never read or log a response body, including provider error details.
+        if response.status != 200:
+            raise RuntimeError()
+        return {'status': 'ok'}
+    except Exception:
+        raise RuntimeError('Durable job processing failed') from None
+    finally:
+        if connection is not None:
+            try:
+                connection.close()
+            except Exception:
+                pass
+
+
 def lambda_handler(event, context):
     """
     AWS Lambda handler for SQS trigger.
@@ -869,8 +913,20 @@ def lambda_handler(event, context):
             # Parse SQS message
             message_body = json.loads(record['body'])
             
-            # Process the campaign job
-            results = process_campaign_job(message_body)
+            mode = os.environ.get('PERSISTENCE_MODE', 'sheets')
+            if mode not in ('sheets', 'postgres'):
+                raise ValueError('Invalid persistence mode')
+            if not isinstance(message_body, dict):
+                raise ValueError('Invalid campaign message')
+            if message_body.get('version') == 2:
+                process_durable_job(message_body)
+            elif mode == 'postgres':
+                # Drain legacy queues before cutover; v1 must reach the DLQ.
+                raise ValueError('Legacy jobs disabled in postgres mode')
+            elif 'version' in message_body and (type(message_body['version']) is not int or message_body['version'] != 1):
+                raise ValueError('Unsupported campaign message version')
+            else:
+                process_campaign_job(message_body)
 
         except json.JSONDecodeError as e:
             error_msg = 'Invalid campaign message JSON'
@@ -883,7 +939,9 @@ def lambda_handler(event, context):
             print("Operation failed or could not be completed; sensitive details omitted.")
             
             # Update campaign status to failed
-            if message_body:
+            if (isinstance(message_body, dict) and message_body
+                    and os.environ.get('PERSISTENCE_MODE', 'sheets') == 'sheets'
+                    and message_body.get('version', 1) == 1):
                 try:
                     spreadsheet_id = message_body.get('trackingSheetId')
                     campaign_id = message_body.get('campaignId')

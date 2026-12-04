@@ -1,28 +1,31 @@
 // lib/email-providers/smtp-provider.ts
 // Nodemailer SMTP provider implementation
 
-import nodemailer from 'nodemailer';
+import nodemailer, { type Transporter } from 'nodemailer';
 import type SMTPPool from 'nodemailer/lib/smtp-pool';
 import type { EmailMessage, EmailProvider, SendResult } from './types';
 
 export class SMTPProvider implements EmailProvider {
-  private transporter: nodemailer.Transporter<SMTPPool.SentMessageInfo>;
+  private transporter: Transporter<SMTPPool.SentMessageInfo>;
 
   constructor(config: {
     host: string;
     port: number;
     user: string;
     pass: string;
+    timeoutMs?: number;
   }) {
     this.transporter = nodemailer.createTransport({
       host: config.host,
       port: config.port,
       secure: config.port === 465,
+      requireTLS: config.port === 587,
       auth: {
         user: config.user,
         pass: config.pass,
       },
       pool: true,
+      ...(config.timeoutMs ? { connectionTimeout: config.timeoutMs, greetingTimeout: config.timeoutMs, socketTimeout: config.timeoutMs } : {}),
     });
   }
 

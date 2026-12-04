@@ -9,6 +9,9 @@
     },
     "src/app/api/cron/followups/route.ts": {
       "maxDuration": 300
+    },
+    "src/app/api/internal/email-jobs/process/route.ts": {
+      "maxDuration": 60
     }
   },
   "rewrites": [
@@ -18,4 +21,3 @@
     }
   ]
 }
-

@@ -102,6 +102,7 @@ export interface SesEvent {
   notificationType?: string;
   eventType?: string;
   mail?: {
+    messageId?: string;
     headers?: { name?: string; value?: string }[];
     tags?: Record<string, string | string[]>;
     commonHeaders?: Record<string, string>;
@@ -132,7 +133,7 @@ function parseSesEvent(value: unknown): SesEvent {
   };
   if (event.mail != null) {
     const mail = objectRecord(event.mail);
-    result.mail = {};
+    result.mail = { messageId: optionalString(mail.messageId) };
     if (mail.headers != null) {
       if (!Array.isArray(mail.headers)) throw new Error('Expected SES headers');
       result.mail.headers = mail.headers.map((value: unknown) => {

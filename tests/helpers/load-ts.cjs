@@ -12,11 +12,18 @@ module.exports = function load(file, dependencies = {}, env = {}, extras = {}) {
     exports,
     require: name => {
       if (Object.hasOwn(dependencies, name)) return dependencies[name];
+      // This harness models server-side execution; Next.js enforces the actual import guard.
+      if (name === 'server-only') return {};
       if (name.startsWith('@/')) {
         const base = path.join('src', name.slice(2));
         const resolved = [base + '.ts', base + '.tsx', path.join(base, 'index.ts')].find(file => fs.existsSync(file));
         if (!resolved) throw new Error(`Unable to resolve test module: ${name}`);
         return module.exports(resolved, dependencies, env, extras);
+      }
+      if (name.startsWith('.')) {
+        const base = path.resolve(path.dirname(file), name);
+        const resolved = [base + '.ts', base + '.tsx', path.join(base, 'index.ts')].find(candidate => fs.existsSync(candidate));
+        if (resolved) return module.exports(resolved, dependencies, env, extras);
       }
       return require(name);
     },

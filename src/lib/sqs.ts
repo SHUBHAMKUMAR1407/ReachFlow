@@ -66,3 +66,18 @@ export async function enqueueCampaignJob(job: CampaignJob): Promise<{ success: b
     return { success: false, error: 'Queue submission failed' };
   }
 }
+
+/** Database jobs carry no recipients, message bodies, workspace selectors, or credentials. */
+export async function enqueuePersistentJob(jobId: string): Promise<{ success: boolean }> {
+  if (!/^[0-9a-f-]{36}$/i.test(jobId) || !process.env.AWS_SQS_QUEUE_URL) return { success: false };
+  try {
+    await sqsClient.send(new SendMessageCommand({
+      QueueUrl: process.env.AWS_SQS_QUEUE_URL,
+      MessageBody: JSON.stringify({ version: 2, jobId }),
+    }));
+    return { success: true };
+  } catch {
+    console.warn('[Queue] Wake-up failed; job remains in the durable outbox');
+    return { success: false };
+  }
+}

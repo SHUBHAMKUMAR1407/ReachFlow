@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { type Recipient, type SmtpConfig, useWizardStore } from '@/store/wizardStore';
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -36,9 +36,19 @@ export function StepReviewSend({ onBack }: { onBack: () => void }) {
     const {
         smtpConfig, imapConfig, subject,
         emailBlocks, htmlContent, editorMode, googleSheetId,
-        recipients, emailProvider, googleSheetTab,
+        recipients, emailProvider, googleSheetTab, persistenceMode,
         useMasterSpreadsheet, masterSpreadsheetId, masterSheetName
     } = useWizardStore();
+
+    // Client keys identify a retry; delivery durability remains in PostgreSQL.
+    const requestKeys = useRef<Partial<Record<'test' | 'campaign', { payload: string; key: string }>>>({});
+    const sendHeaders = (payload: SendRequest, kind: 'test' | 'campaign') => {
+        const serialized = JSON.stringify(payload);
+        if (requestKeys.current[kind]?.payload !== serialized) {
+            requestKeys.current[kind] = { payload: serialized, key: crypto.randomUUID() };
+        }
+        return { 'Content-Type': 'application/json', 'Idempotency-Key': requestKeys.current[kind]!.key };
+    };
 
     // State for the test email input
     const [testEmail, setTestEmail] = useState('');
@@ -84,19 +94,20 @@ export function StepReviewSend({ onBack }: { onBack: () => void }) {
 
             const response = await fetch('/api/send', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: sendHeaders(payload, 'test'),
                 body: JSON.stringify(payload),
             });
 
             const data = await response.json();
+            if (response.ok) delete requestKeys.current.test;
             toast.dismiss();
 
             if (!response.ok) {
                 throw new Error(data.message || 'Failed to send test email.');
             }
             
-            toast.success("Test email sent successfully!", { 
-                description: "Check your inbox for the test email" 
+            toast.success(persistenceMode === 'postgres' ? "Test email submitted" : "Test email sent successfully!", {
+                description: persistenceMode === 'postgres' ? "Delivery status is tracked by the background worker." : "Check your inbox for the test email"
             });
             setIsSending(false);
 
@@ -118,7 +129,7 @@ export function StepReviewSend({ onBack }: { onBack: () => void }) {
             // Master spreadsheet is only for cron jobs, not for launching campaigns
             const trackingSpreadsheetId = googleSheetId;
             
-            if (!trackingSpreadsheetId) {
+            if (!trackingSpreadsheetId && persistenceMode !== 'postgres') {
                 throw new Error(
                     useMasterSpreadsheet 
                         ? 'Please enter the Current Campaign Tracking Spreadsheet ID in Step 2'
@@ -134,7 +145,7 @@ export function StepReviewSend({ onBack }: { onBack: () => void }) {
                 recipients,
                 subject,
                 htmlContent: finalHtmlToSend,
-                spreadsheetId: trackingSpreadsheetId,
+                spreadsheetId: trackingSpreadsheetId || undefined,
                 sheetName: googleSheetTab || undefined,
             };
 
@@ -151,11 +162,12 @@ export function StepReviewSend({ onBack }: { onBack: () => void }) {
 
             const response = await fetch('/api/send', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: sendHeaders(payload, 'campaign'),
                 body: JSON.stringify(payload),
             });
 
             const data = await response.json();
+            if (response.ok) delete requestKeys.current.campaign;
             toast.dismiss();
 
             if (!response.ok) {

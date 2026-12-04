@@ -1,3 +1,4 @@
+import { getPersistenceMode } from '@/lib/database/config';
 import { NextRequest, NextResponse } from 'next/server';
 import { getCampaignJobStatus, getActiveCampaigns } from '@/lib/sheets';
 
@@ -8,6 +9,13 @@ export async function GET(
   try {
     const { id } = await params;
     const campaignId = id;
+    if (getPersistenceMode() === 'postgres') {
+      const { getRequestWorkspaceContext } = await import('@/lib/database/authorization');
+      const { getWorkspaceRepositories } = await import('@/lib/database/repositories');
+      const context = await getRequestWorkspaceContext(request.headers);
+      const status = await getWorkspaceRepositories(context).getCampaignStatus(id);
+      return NextResponse.json(status || { message: 'Campaign not found' }, { status: status ? 200 : 404 });
+    }
     
     // Get spreadsheetId from query parameter, or try to find it
     const { searchParams } = new URL(request.url);

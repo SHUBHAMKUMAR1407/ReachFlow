@@ -11,7 +11,7 @@ function load(file, dependencies = {}, env = {}, extras = {}) {
   }).outputText;
   const exports = {};
   vm.runInNewContext(source, {
-    exports, require: name => dependencies[name] || require(name),
+    exports, require: name => dependencies[name] || (name === '@/lib/auth/mode' ? load('src/lib/auth/mode.ts', {}, env) : require(name)),
     process: { env }, Buffer, URL, AbortSignal, console, ...extras,
   }, { filename: file });
   return exports;
@@ -20,6 +20,7 @@ function load(file, dependencies = {}, env = {}, extras = {}) {
 class ResponseStub {
   constructor(body, init) { this.body = body; Object.assign(this, init); }
   static next() { return { status: 200 }; }
+  static json(body, init = {}) { return { body, status: init.status || 200 }; }
 }
 const next = { NextResponse: ResponseStub };
 function request(path = '/api/send', authorization, method = 'POST', origin) {
@@ -27,24 +28,44 @@ function request(path = '/api/send', authorization, method = 'POST', origin) {
     headers: new Map([['authorization', authorization], ['origin', origin]]) };
 }
 
-test('operator access fails closed and rejects invalid credentials', () => {
+test('operator access fails closed and rejects invalid credentials', async () => {
   const noConfig = load('src/proxy.ts', { 'next/server': next });
-  assert.equal(noConfig.proxy(request()).status, 503);
+  assert.equal((await noConfig.proxy(request())).status, 503);
   const { proxy } = load('src/proxy.ts', { 'next/server': next }, { APP_AUTH_USER: 'operator', APP_AUTH_PASSWORD: 'test-password' });
-  assert.equal(proxy(request()).status, 401);
-  assert.equal(proxy(request('/api/send', 'Basic ' + Buffer.from('operator:wrong').toString('base64'))).status, 401);
+  assert.equal((await proxy(request())).status, 401);
+  assert.equal((await proxy(request('/api/send', 'Basic ' + Buffer.from('operator:wrong').toString('base64')))).status, 401);
   const auth = 'Basic ' + Buffer.from('operator:test-password').toString('base64');
-  assert.equal(proxy(request('/api/send', auth)).status, 200);
-  assert.equal(proxy(request('/api/send', auth, 'POST', 'https://untrusted.example')).status, 403);
-  assert.equal(proxy(request('/api/trk/reply')).status, 401);
+  assert.equal((await proxy(request('/api/send', auth))).status, 200);
+  assert.equal((await proxy(request('/api/send', auth, 'POST', 'https://untrusted.example'))).status, 403);
+  assert.equal((await proxy(request('/api/trk/reply'))).status, 401);
   const crossSite = request('/api/trk/reply', auth, 'GET');
   crossSite.headers.set('sec-fetch-site', 'cross-site');
-  assert.equal(proxy(crossSite).status, 403);
+  assert.equal((await proxy(crossSite)).status, 403);
   crossSite.headers.set('sec-fetch-site', 'same-site');
-  assert.equal(proxy(crossSite).status, 403);
+  assert.equal((await proxy(crossSite)).status, 403);
   crossSite.headers.set('sec-fetch-site', 'same-origin');
-  assert.equal(proxy(crossSite).status, 200);
-  assert.equal(proxy(request('/api/trk/open', undefined, 'GET')).status, 200);
+  assert.equal((await proxy(crossSite)).status, 200);
+  assert.equal((await proxy(request('/api/trk/open', undefined, 'GET'))).status, 200);
+});
+
+test('user mode rejects Basic credentials, isolates legacy routes and enforces origin', async () => {
+  const env = { AUTH_MODE: 'users', PERSISTENCE_MODE: 'postgres', AUTH_URL: 'https://reachflow.example', APP_AUTH_USER: 'operator', APP_AUTH_PASSWORD: 'test-password' };
+  const basic = 'Basic ' + Buffer.from('operator:test-password').toString('base64');
+  let signedIn = false;
+  const context = { requireUserSession: async () => { if (!signedIn) throw new Error('No session'); return { user: { emailVerified: true } }; } };
+  const { proxy } = load('src/proxy.ts', { 'next/server': next, '@/lib/auth/context': context }, env);
+  assert.equal((await proxy(request('/api/send', basic))).status, 401);
+  signedIn = true;
+  assert.equal((await proxy(request('/api/fetch-recipients', undefined, 'GET'))).status, 403);
+  assert.equal((await proxy(request('/api/sheets/meta', undefined, 'GET'))).status, 403);
+  assert.equal((await proxy(request('/api/send', undefined, 'POST', 'https://attacker.example'))).status, 403);
+  assert.equal((await proxy(request('/api/send', undefined, 'POST', 'https://reachflow.example'))).status, 200);
+  const safe = await proxy(request('/api/smtp-config', undefined, 'GET'));
+  assert.equal(safe.status, 200);
+  assert.equal(safe.body.configured, false);
+  assert.equal(JSON.stringify(safe.body).includes('operator'), false);
+  const invalid = load('src/proxy.ts', { 'next/server': next }, { AUTH_MODE: 'users', PERSISTENCE_MODE: 'sheets' });
+  assert.equal((await invalid.proxy(request())).status, 503);
 });
 
 test('SNS verification rejects untrusted topics and certificate hosts without network', async () => {

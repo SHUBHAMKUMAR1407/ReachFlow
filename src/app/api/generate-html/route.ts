@@ -1,15 +1,22 @@
 import { NextResponse } from 'next/server';
 // 1. IMPORT: Import the Google Generative AI client
 import { GoogleGenerativeAI } from '@google/generative-ai';
+import { getAuthMode } from '@/lib/auth/mode';
+import { getRequestWorkspaceContext } from '@/lib/database/authorization';
+import { consumeAuthLimit } from '@/lib/auth/rate-limit';
 
 // 2. INITIALIZE: Initialize the client with the new API key from environment variables
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY!);
 
 export async function POST(req: Request) {
   try {
+    if (getAuthMode() === 'users') {
+      const context = await getRequestWorkspaceContext(req.headers, 'campaign:send');
+      if (!await consumeAuthLimit('gemini-generation', context.workspaceId, 20, 3600)) return NextResponse.json({ error: 'Generation limit reached. Try again later.' }, { status: 429 });
+    }
     const { prompt } = await req.json();
 
-    if (!prompt) {
+    if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 12000) {
       return NextResponse.json({ error: 'Prompt is required' }, { status: 400 });
     }
 

@@ -1,3 +1,5 @@
+import { getAuthMode } from '@/lib/auth/mode';
+import { getPersistenceMode } from '@/lib/database/config';
 ﻿import { NextRequest, NextResponse } from 'next/server';
 import { markSeen } from '@/lib/sheets';
 import { verifyTrackingParameters } from '@/lib/tracking';
@@ -7,7 +9,13 @@ export async function GET(req: NextRequest) {
   if (!claims) {
     return NextResponse.json({ error: 'Invalid tracking link' }, { status: 403 });
   }
-  if (claims.sheetId) {
+  try {
+    if (getPersistenceMode() === 'postgres') {
+      const { recordTrackingEvent } = await import('@/lib/database/events');
+      await recordTrackingEvent(claims.emailId, 'CLICKED', claims.target);
+    }
+  } catch { console.warn('[Tracking] Persistent event unavailable'); }
+  if (claims.sheetId && getAuthMode() === 'operator') {
     try {
       await markSeen(claims.sheetId, claims.emailId, claims.sheetName);
     } catch {

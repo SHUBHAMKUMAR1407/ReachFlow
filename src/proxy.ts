@@ -1,5 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
+import { getAuthMode } from '@/lib/auth/mode';
 
 function equal(a: string, b: string) {
   const left = Buffer.from(a);
@@ -8,11 +9,33 @@ function equal(a: string, b: string) {
 }
 
 /** Temporary single-operator access control; replace with tenant auth in a later phase. */
-export function proxy(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const path = request.nextUrl.pathname;
-  if (['/api/trk/open', '/api/trk/click', '/api/trk/unsubscribe'].includes(path) || path.startsWith('/api/ses/') || path.startsWith('/api/cron/')) {
+  if (['/api/trk/open', '/api/trk/click', '/api/trk/unsubscribe', '/api/internal/email-jobs/process'].includes(path) || path.startsWith('/api/ses/') || path.startsWith('/api/cron/')) {
     return NextResponse.next(); // These endpoints enforce their own webhook/cron contracts.
   }
+  try {
+    if (getAuthMode() === 'users') {
+      if (['/login', '/register', '/forgot-password', '/reset-password', '/verify-email'].includes(path) || path.startsWith('/api/auth/')) return NextResponse.next();
+      const { requireUserSession } = await import('@/lib/auth/context');
+      let session;
+      try { session = await requireUserSession(request.headers); } catch {
+        return path.startsWith('/api/') ? NextResponse.json({ error: 'Authentication required' }, { status: 401 }) : NextResponse.redirect(new URL('/login', request.url));
+      }
+      if (path.startsWith('/api/')) {
+        const site = request.headers.get('sec-fetch-site');
+        const origin = request.headers.get('origin');
+        if ((site && !['same-origin', 'none'].includes(site)) || (!['GET', 'HEAD', 'OPTIONS'].includes(request.method) && origin !== new URL(process.env.AUTH_URL || '').origin)) return new NextResponse('Untrusted request origin', { status: 403 });
+        const allowed = ['/api/send', '/api/workspaces', '/api/account', '/api/generate-html', '/api/smtp-config', '/api/imap-config', '/api/test-all-connections'].includes(path) || /^\/api\/campaign\/[0-9a-f-]+\/status$/i.test(path);
+        if (!allowed) return NextResponse.json({ error: 'Legacy integration is unavailable in user mode' }, { status: 403 });
+        if (path === '/api/smtp-config') return NextResponse.json({ configured: false, persistenceMode: 'postgres', provider: 'smtp' });
+        if (path === '/api/imap-config') return NextResponse.json({ configured: false });
+      }
+      // A stale selected membership never grants tenant access; route services recheck it.
+      if (!session.user.emailVerified) return new NextResponse('Email verification required', { status: 403 });
+      return NextResponse.next();
+    }
+  } catch { return new NextResponse('Authentication configuration unavailable', { status: 503 }); }
   const user = process.env.APP_AUTH_USER;
   const password = process.env.APP_AUTH_PASSWORD;
   if (!user || !password) {

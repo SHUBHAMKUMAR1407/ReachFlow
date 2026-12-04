@@ -1,0 +1,66 @@
+import { getAuthMode } from '@/lib/auth/mode';
+import { requireUserSession, requireReauthentication } from '@/lib/auth/context';
+import { consumeAuthLimit } from '@/lib/auth/rate-limit';
+import { getDatabase } from '@/lib/database/client';
+import { requireWorkspaceMembership, AuthorizationError, isUuid } from '@/lib/database/authorization';
+import { acceptInvitation, changeMember, createWorkspace, inviteMember, renameWorkspace, transferOwnership, updatePreferences } from '@/lib/auth/workspaces';
+
+export const runtime = 'nodejs';
+export async function GET(request: Request) {
+  try {
+    if (getAuthMode() !== 'users') throw new AuthorizationError();
+    const session = await requireUserSession(request.headers);
+    const memberships = await getDatabase().workspaceMember.findMany({ where: { userId: session.user.id }, include: { workspace: true }, orderBy: { createdAt: 'asc' } });
+    const selected = memberships.find(item => item.workspaceId === session.session.activeWorkspaceId);
+    const members = selected ? await getDatabase().workspaceMember.findMany({ where: { workspaceId: selected.workspaceId },
+      select: { id: true, role: true, userId: true, user: { select: { name: true, email: true } } } }) : [];
+    return Response.json({ memberships: memberships.map(item => ({ id: item.workspaceId, name: item.workspace.name, role: item.role, preferences: item.workspace.preferences })),
+      activeWorkspaceId: selected?.workspaceId || null, members }, { headers: { 'Cache-Control': 'no-store' } });
+  } catch { return Response.json({ error: 'Workspace access denied' }, { status: 403 }); }
+}
+
+export async function POST(request: Request) {
+  try {
+    if (getAuthMode() !== 'users' || request.headers.get('origin') !== new URL(process.env.AUTH_URL || '').origin) throw new AuthorizationError();
+    const session = await requireUserSession(request.headers);
+    if (!await consumeAuthLimit('workspace-actions', session.user.id, 30, 600)) return Response.json({ error: 'Please try again later' }, { status: 429 });
+    const raw = await request.text();
+    if (raw.length > 8192) return Response.json({ error: 'Request too large' }, { status: 413 });
+    const body: unknown = JSON.parse(raw);
+    if (!body || typeof body !== 'object' || !('action' in body) || typeof body.action !== 'string') throw new AuthorizationError();
+    const field = (key: string): string => key in body && typeof body[key as keyof typeof body] === 'string' ? String(body[key as keyof typeof body]) : '';
+    const db = getDatabase();
+    if (body.action === 'create') return Response.json(await createWorkspace(session.user.id, field('name')));
+    if (body.action === 'accept') return Response.json(await acceptInvitation(session.user.id, field('token')));
+    if (body.action === 'switch') {
+      const workspaceId = field('workspaceId');
+      await requireWorkspaceMembership(session.user.id, workspaceId);
+      await db.session.updateMany({ where: { id: session.session.id, userId: session.user.id }, data: { activeWorkspaceId: workspaceId } });
+      return Response.json({ success: true });
+    }
+    const workspaceId = session.session.activeWorkspaceId;
+    if (!workspaceId) throw new AuthorizationError();
+    const ctx = await requireWorkspaceMembership(session.user.id, workspaceId, 'members:manage');
+    if (body.action === 'rename') await renameWorkspace(ctx, field('name'));
+    else if (body.action === 'preferences') await updatePreferences(ctx, field('timezone'));
+    else if (body.action === 'invite') {
+      const role = field('role');
+      if (role !== 'ADMIN' && role !== 'MEMBER') throw new AuthorizationError();
+      await requireReauthentication(request.headers, field('password'));
+      return Response.json(await inviteMember(ctx, field('email'), role));
+    } else if (body.action === 'member' || body.action === 'transfer') {
+      const memberId = field('memberId');
+      if (!isUuid(memberId)) throw new AuthorizationError();
+      await requireReauthentication(request.headers, field('password'));
+      if (body.action === 'transfer') await transferOwnership(ctx, memberId);
+      else {
+        const role = field('role');
+        if (!['ADMIN', 'MEMBER', 'REMOVE'].includes(role)) throw new AuthorizationError();
+        await changeMember(ctx, memberId, role as 'ADMIN' | 'MEMBER' | 'REMOVE');
+      }
+    } else throw new AuthorizationError();
+    return Response.json({ success: true });
+  } catch (error: unknown) {
+    return Response.json({ error: 'Workspace operation could not be completed' }, { status: error instanceof AuthorizationError ? 403 : 400 });
+  }
+}
