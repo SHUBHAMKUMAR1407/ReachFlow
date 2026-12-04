@@ -1,0 +1,21 @@
+{
+  "crons": [],
+  "functions": {
+    "src/app/api/send/route.ts": {
+      "maxDuration": 60
+    },
+    "src/app/api/cron/check-replies/route.ts": {
+      "maxDuration": 60
+    },
+    "src/app/api/cron/followups/route.ts": {
+      "maxDuration": 300
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/api/:path*",
+      "destination": "/api/:path*"
+    }
+  ]
+}
+
