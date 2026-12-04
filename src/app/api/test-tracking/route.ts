@@ -55,10 +55,10 @@ export async function POST(req: NextRequest) {
       rowNum,
       action,
     });
-  } catch (error: any) {
-    console.error('[Test Tracking] Error:', error);
+  } catch {
+    console.error('[Test Tracking] Error:');
     return NextResponse.json(
-      { error: error?.message || 'Unknown error' },
+      { error: 'Request failed'},
       { status: 500 }
     );
   }

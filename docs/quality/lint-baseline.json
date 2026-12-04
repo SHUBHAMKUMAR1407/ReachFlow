@@ -1,0 +1,1583 @@
+{
+  "files": [
+    {
+      "file": "run-imap-checker-local.js",
+      "errors": 4,
+      "warnings": 1,
+      "issues": [
+        {
+          "line": 14,
+          "column": 14,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-require-imports",
+          "message": "A `require()` style import is forbidden."
+        },
+        {
+          "line": 15,
+          "column": 15,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-require-imports",
+          "message": "A `require()` style import is forbidden."
+        },
+        {
+          "line": 16,
+          "column": 14,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-require-imports",
+          "message": "A `require()` style import is forbidden."
+        },
+        {
+          "line": 17,
+          "column": 12,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-require-imports",
+          "message": "A `require()` style import is forbidden."
+        },
+        {
+          "line": 195,
+          "column": 24,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'err' is defined but never used."
+        }
+      ]
+    },
+    {
+      "file": "src/app/api/campaign/[id]/status/route.ts",
+      "errors": 1,
+      "warnings": 2,
+      "issues": [
+        {
+          "line": 35,
+          "column": 18,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'error' is defined but never used."
+        },
+        {
+          "line": 67,
+          "column": 12,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'error' is defined but never used."
+        },
+        {
+          "line": 67,
+          "column": 19,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        }
+      ]
+    },
+    {
+      "file": "src/app/api/cron/check-replies/route.ts",
+      "errors": 12,
+      "warnings": 14,
+      "issues": [
+        {
+          "line": 10,
+          "column": 11,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'ImapConfig' is defined but never used."
+        },
+        {
+          "line": 72,
+          "column": 16,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'getRecipientRowData' is defined but never used."
+        },
+        {
+          "line": 77,
+          "column": 27,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 127,
+          "column": 12,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'error' is defined but never used."
+        },
+        {
+          "line": 127,
+          "column": 19,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 231,
+          "column": 12,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'error' is defined but never used."
+        },
+        {
+          "line": 250,
+          "column": 16,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'sendImmediateFollowUp' is defined but never used."
+        },
+        {
+          "line": 253,
+          "column": 33,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 351,
+          "column": 12,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'error' is defined but never used."
+        },
+        {
+          "line": 351,
+          "column": 19,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 453,
+          "column": 18,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'e' is defined but never used."
+        },
+        {
+          "line": 680,
+          "column": 57,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 738,
+          "column": 26,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'error' is defined but never used."
+        },
+        {
+          "line": 738,
+          "column": 33,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 750,
+          "column": 24,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'parseError' is defined but never used."
+        },
+        {
+          "line": 750,
+          "column": 36,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 786,
+          "column": 59,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 829,
+          "column": 16,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'error' is defined but never used."
+        },
+        {
+          "line": 829,
+          "column": 23,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 868,
+          "column": 64,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 890,
+          "column": 17,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'processingTime' is assigned a value but never used."
+        },
+        {
+          "line": 901,
+          "column": 16,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'error' is defined but never used."
+        },
+        {
+          "line": 901,
+          "column": 23,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 904,
+          "column": 9,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'campaignError' is assigned a value but never used."
+        },
+        {
+          "line": 932,
+          "column": 12,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'error' is defined but never used."
+        },
+        {
+          "line": 932,
+          "column": 19,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        }
+      ]
+    },
+    {
+      "file": "src/app/api/cron/followups/route.ts",
+      "errors": 6,
+      "warnings": 12,
+      "issues": [
+        {
+          "line": 36,
+          "column": 14,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'error' is defined but never used."
+        },
+        {
+          "line": 194,
+          "column": 19,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 470,
+          "column": 12,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'error' is defined but never used."
+        },
+        {
+          "line": 525,
+          "column": 12,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'error' is defined but never used."
+        },
+        {
+          "line": 568,
+          "column": 56,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 614,
+          "column": 16,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'error' is defined but never used."
+        },
+        {
+          "line": 614,
+          "column": 23,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 669,
+          "column": 64,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 712,
+          "column": 30,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 731,
+          "column": 13,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'seenAt' is assigned a value but never used."
+        },
+        {
+          "line": 735,
+          "column": 13,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'bounceReason' is assigned a value but never used."
+        },
+        {
+          "line": 740,
+          "column": 13,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'status' is assigned a value but never used."
+        },
+        {
+          "line": 997,
+          "column": 18,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'error' is defined but never used."
+        },
+        {
+          "line": 1021,
+          "column": 13,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'processingTime' is assigned a value but never used."
+        },
+        {
+          "line": 1032,
+          "column": 16,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'error' is defined but never used."
+        },
+        {
+          "line": 1032,
+          "column": 23,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 1035,
+          "column": 9,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'campaignError' is assigned a value but never used."
+        },
+        {
+          "line": 1063,
+          "column": 12,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'error' is defined but never used."
+        }
+      ]
+    },
+    {
+      "file": "src/app/api/fetch-master-campaigns/route.ts",
+      "errors": 5,
+      "warnings": 1,
+      "issues": [
+        {
+          "line": 57,
+          "column": 26,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 83,
+          "column": 64,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 91,
+          "column": 77,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 118,
+          "column": 23,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 180,
+          "column": 12,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'error' is defined but never used."
+        },
+        {
+          "line": 180,
+          "column": 19,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        }
+      ]
+    },
+    {
+      "file": "src/app/api/fetch-recipients/route.ts",
+      "errors": 4,
+      "warnings": 1,
+      "issues": [
+        {
+          "line": 6,
+          "column": 36,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 19,
+          "column": 14,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'error' is defined but never used."
+        },
+        {
+          "line": 84,
+          "column": 21,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 145,
+          "column": 48,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 176,
+          "column": 19,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        }
+      ]
+    },
+    {
+      "file": "src/app/api/generate-html/route.ts",
+      "errors": 0,
+      "warnings": 1,
+      "issues": [
+        {
+          "line": 43,
+          "column": 12,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'error' is defined but never used."
+        }
+      ]
+    },
+    {
+      "file": "src/app/api/health/status/route.ts",
+      "errors": 1,
+      "warnings": 2,
+      "issues": [
+        {
+          "line": 11,
+          "column": 17,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 26,
+          "column": 14,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'e' is defined but never used."
+        },
+        {
+          "line": 37,
+          "column": 14,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'e' is defined but never used."
+        }
+      ]
+    },
+    {
+      "file": "src/app/api/imap-config/route.ts",
+      "errors": 0,
+      "warnings": 1,
+      "issues": [
+        {
+          "line": 33,
+          "column": 12,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'error' is defined but never used."
+        }
+      ]
+    },
+    {
+      "file": "src/app/api/send/route.ts",
+      "errors": 4,
+      "warnings": 8,
+      "issues": [
+        {
+          "line": 149,
+          "column": 42,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 150,
+          "column": 38,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 198,
+          "column": 20,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'e' is defined but never used."
+        },
+        {
+          "line": 212,
+          "column": 20,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'e' is defined but never used."
+        },
+        {
+          "line": 217,
+          "column": 14,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'e' is defined but never used."
+        },
+        {
+          "line": 217,
+          "column": 17,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 229,
+          "column": 16,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'e' is defined but never used."
+        },
+        {
+          "line": 246,
+          "column": 14,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'e' is defined but never used."
+        },
+        {
+          "line": 324,
+          "column": 16,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'error' is defined but never used."
+        },
+        {
+          "line": 372,
+          "column": 18,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'e' is defined but never used."
+        },
+        {
+          "line": 395,
+          "column": 12,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'error' is defined but never used."
+        },
+        {
+          "line": 395,
+          "column": 19,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        }
+      ]
+    },
+    {
+      "file": "src/app/api/ses/bounce/route.ts",
+      "errors": 2,
+      "warnings": 1,
+      "issues": [
+        {
+          "line": 29,
+          "column": 61,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 30,
+          "column": 61,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 35,
+          "column": 12,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'e' is defined but never used."
+        }
+      ]
+    },
+    {
+      "file": "src/app/api/ses/complaint/route.ts",
+      "errors": 2,
+      "warnings": 1,
+      "issues": [
+        {
+          "line": 27,
+          "column": 61,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 28,
+          "column": 61,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 33,
+          "column": 12,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'e' is defined but never used."
+        }
+      ]
+    },
+    {
+      "file": "src/app/api/ses/delivery/route.ts",
+      "errors": 2,
+      "warnings": 1,
+      "issues": [
+        {
+          "line": 29,
+          "column": 61,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 30,
+          "column": 61,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 35,
+          "column": 12,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'e' is defined but never used."
+        }
+      ]
+    },
+    {
+      "file": "src/app/api/ses/notify/route.ts",
+      "errors": 6,
+      "warnings": 0,
+      "issues": [
+        {
+          "line": 5,
+          "column": 57,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 46,
+          "column": 9,
+          "severity": "error",
+          "rule": "prefer-const",
+          "message": "'emailId' is never reassigned. Use 'const' instead."
+        },
+        {
+          "line": 51,
+          "column": 9,
+          "severity": "error",
+          "rule": "prefer-const",
+          "message": "'sheetId' is never reassigned. Use 'const' instead."
+        },
+        {
+          "line": 56,
+          "column": 9,
+          "severity": "error",
+          "rule": "prefer-const",
+          "message": "'sheetName' is never reassigned. Use 'const' instead."
+        },
+        {
+          "line": 73,
+          "column": 64,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 86,
+          "column": 17,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        }
+      ]
+    },
+    {
+      "file": "src/app/api/sheets/meta/route.ts",
+      "errors": 1,
+      "warnings": 3,
+      "issues": [
+        {
+          "line": 4,
+          "column": 18,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'sheets_v4' is defined but never used."
+        },
+        {
+          "line": 48,
+          "column": 12,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'e' is defined but never used."
+        },
+        {
+          "line": 97,
+          "column": 17,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 98,
+          "column": 11,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'message' is assigned a value but never used."
+        }
+      ]
+    },
+    {
+      "file": "src/app/api/smtp-config/route.ts",
+      "errors": 0,
+      "warnings": 1,
+      "issues": [
+        {
+          "line": 31,
+          "column": 12,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'error' is defined but never used."
+        }
+      ]
+    },
+    {
+      "file": "src/app/api/test-all-connections/route.ts",
+      "errors": 0,
+      "warnings": 6,
+      "issues": [
+        {
+          "line": 71,
+          "column": 22,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'error' is defined but never used."
+        },
+        {
+          "line": 111,
+          "column": 26,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'error' is defined but never used."
+        },
+        {
+          "line": 176,
+          "column": 22,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'error' is defined but never used."
+        },
+        {
+          "line": 220,
+          "column": 18,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'error' is defined but never used."
+        },
+        {
+          "line": 257,
+          "column": 22,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'error' is defined but never used."
+        },
+        {
+          "line": 278,
+          "column": 14,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'error' is defined but never used."
+        }
+      ]
+    },
+    {
+      "file": "src/app/api/test-pixel/route.ts",
+      "errors": 1,
+      "warnings": 1,
+      "issues": [
+        {
+          "line": 36,
+          "column": 16,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'error' is defined but never used."
+        },
+        {
+          "line": 86,
+          "column": 15,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        }
+      ]
+    },
+    {
+      "file": "src/app/api/test-sheets/route.ts",
+      "errors": 1,
+      "warnings": 1,
+      "issues": [
+        {
+          "line": 18,
+          "column": 12,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'error' is defined but never used."
+        },
+        {
+          "line": 18,
+          "column": 19,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        }
+      ]
+    },
+    {
+      "file": "src/app/api/test-tracking/route.ts",
+      "errors": 1,
+      "warnings": 1,
+      "issues": [
+        {
+          "line": 58,
+          "column": 12,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'error' is defined but never used."
+        },
+        {
+          "line": 58,
+          "column": 19,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        }
+      ]
+    },
+    {
+      "file": "src/app/api/trk/click/route.ts",
+      "errors": 1,
+      "warnings": 0,
+      "issues": [
+        {
+          "line": 26,
+          "column": 21,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        }
+      ]
+    },
+    {
+      "file": "src/app/api/trk/open/route.ts",
+      "errors": 2,
+      "warnings": 1,
+      "issues": [
+        {
+          "line": 7,
+          "column": 16,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'markSeenInSheet' is defined but never used."
+        },
+        {
+          "line": 79,
+          "column": 27,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 89,
+          "column": 19,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        }
+      ]
+    },
+    {
+      "file": "src/app/api/trk/reply/route.ts",
+      "errors": 2,
+      "warnings": 0,
+      "issues": [
+        {
+          "line": 42,
+          "column": 19,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 84,
+          "column": 19,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        }
+      ]
+    },
+    {
+      "file": "src/components/wizard/01-StepSmtpConfig.tsx",
+      "errors": 4,
+      "warnings": 0,
+      "issues": [
+        {
+          "line": 119,
+          "column": 26,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 166,
+          "column": 24,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 205,
+          "column": 24,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 335,
+          "column": 87,
+          "severity": "error",
+          "rule": "react/no-unescaped-entities",
+          "message": "`'` can be escaped with `&apos;`, `&lsquo;`, `&#39;`, `&rsquo;`."
+        }
+      ]
+    },
+    {
+      "file": "src/components/wizard/02-StepRecipients.tsx",
+      "errors": 9,
+      "warnings": 19,
+      "issues": [
+        {
+          "line": 5,
+          "column": 10,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'useEffect' is defined but never used."
+        },
+        {
+          "line": 5,
+          "column": 21,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'useMemo' is defined but never used."
+        },
+        {
+          "line": 10,
+          "column": 10,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'Input' is defined but never used."
+        },
+        {
+          "line": 13,
+          "column": 3,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'Select' is defined but never used."
+        },
+        {
+          "line": 14,
+          "column": 3,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'SelectContent' is defined but never used."
+        },
+        {
+          "line": 15,
+          "column": 3,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'SelectItem' is defined but never used."
+        },
+        {
+          "line": 16,
+          "column": 3,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'SelectTrigger' is defined but never used."
+        },
+        {
+          "line": 17,
+          "column": 3,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'SelectValue' is defined but never used."
+        },
+        {
+          "line": 28,
+          "column": 5,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'useMasterSpreadsheet' is assigned a value but never used."
+        },
+        {
+          "line": 28,
+          "column": 27,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'setUseMasterSpreadsheet' is assigned a value but never used."
+        },
+        {
+          "line": 29,
+          "column": 5,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'masterSpreadsheetId' is assigned a value but never used."
+        },
+        {
+          "line": 29,
+          "column": 26,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'setMasterSpreadsheetId' is assigned a value but never used."
+        },
+        {
+          "line": 30,
+          "column": 5,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'masterSheetName' is assigned a value but never used."
+        },
+        {
+          "line": 30,
+          "column": 22,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'setMasterSheetName' is assigned a value but never used."
+        },
+        {
+          "line": 32,
+          "column": 10,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'loadingTabs' is assigned a value but never used."
+        },
+        {
+          "line": 33,
+          "column": 10,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'availableTabs' is assigned a value but never used."
+        },
+        {
+          "line": 37,
+          "column": 10,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'isFetching' is assigned a value but never used."
+        },
+        {
+          "line": 93,
+          "column": 9,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'handleFetchFromSheet' is assigned a value but never used."
+        },
+        {
+          "line": 133,
+          "column": 9,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'handleLoadTabs' is assigned a value but never used."
+        },
+        {
+          "line": 151,
+          "column": 17,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 205,
+          "column": 63,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 213,
+          "column": 54,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 286,
+          "column": 27,
+          "severity": "error",
+          "rule": "react/no-unescaped-entities",
+          "message": "`\"` can be escaped with `&quot;`, `&ldquo;`, `&#34;`, `&rdquo;`."
+        },
+        {
+          "line": 286,
+          "column": 47,
+          "severity": "error",
+          "rule": "react/no-unescaped-entities",
+          "message": "`\"` can be escaped with `&quot;`, `&ldquo;`, `&#34;`, `&rdquo;`."
+        },
+        {
+          "line": 287,
+          "column": 35,
+          "severity": "error",
+          "rule": "react/no-unescaped-entities",
+          "message": "`'` can be escaped with `&apos;`, `&lsquo;`, `&#39;`, `&rsquo;`."
+        },
+        {
+          "line": 334,
+          "column": 32,
+          "severity": "error",
+          "rule": "react/no-unescaped-entities",
+          "message": "`\"` can be escaped with `&quot;`, `&ldquo;`, `&#34;`, `&rdquo;`."
+        },
+        {
+          "line": 334,
+          "column": 52,
+          "severity": "error",
+          "rule": "react/no-unescaped-entities",
+          "message": "`\"` can be escaped with `&quot;`, `&ldquo;`, `&#34;`, `&rdquo;`."
+        },
+        {
+          "line": 367,
+          "column": 54,
+          "severity": "error",
+          "rule": "react/no-unescaped-entities",
+          "message": "`'` can be escaped with `&apos;`, `&lsquo;`, `&#39;`, `&rsquo;`."
+        }
+      ]
+    },
+    {
+      "file": "src/components/wizard/04-StepReviewSend.tsx",
+      "errors": 5,
+      "warnings": 0,
+      "issues": [
+        {
+          "line": 28,
+          "column": 42,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 54,
+          "column": 28,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 114,
+          "column": 28,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 173,
+          "column": 21,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 201,
+          "column": 21,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        }
+      ]
+    },
+    {
+      "file": "src/lib/email-providers/ses-provider.ts",
+      "errors": 0,
+      "warnings": 2,
+      "issues": [
+        {
+          "line": 72,
+          "column": 14,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'error' is defined but never used."
+        },
+        {
+          "line": 83,
+          "column": 11,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'emailHeaders' is assigned a value but never used."
+        }
+      ]
+    },
+    {
+      "file": "src/lib/email-providers/smtp-provider.ts",
+      "errors": 1,
+      "warnings": 1,
+      "issues": [
+        {
+          "line": 8,
+          "column": 24,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 44,
+          "column": 14,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'error' is defined but never used."
+        }
+      ]
+    },
+    {
+      "file": "src/lib/sheets.ts",
+      "errors": 8,
+      "warnings": 11,
+      "issues": [
+        {
+          "line": 48,
+          "column": 14,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'error' is defined but never used."
+        },
+        {
+          "line": 77,
+          "column": 14,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 94,
+          "column": 19,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 173,
+          "column": 16,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 246,
+          "column": 17,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 277,
+          "column": 12,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'error' is defined but never used."
+        },
+        {
+          "line": 307,
+          "column": 18,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 467,
+          "column": 19,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 529,
+          "column": 19,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 537,
+          "column": 16,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'e' is defined but never used."
+        },
+        {
+          "line": 578,
+          "column": 12,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'error' is defined but never used."
+        },
+        {
+          "line": 624,
+          "column": 12,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'error' is defined but never used."
+        },
+        {
+          "line": 657,
+          "column": 12,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'error' is defined but never used."
+        },
+        {
+          "line": 776,
+          "column": 12,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'error' is defined but never used."
+        },
+        {
+          "line": 875,
+          "column": 12,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'error' is defined but never used."
+        },
+        {
+          "line": 896,
+          "column": 12,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'error' is defined but never used."
+        },
+        {
+          "line": 920,
+          "column": 17,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 944,
+          "column": 12,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'error' is defined but never used."
+        },
+        {
+          "line": 984,
+          "column": 12,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'error' is defined but never used."
+        }
+      ]
+    },
+    {
+      "file": "src/lib/sheetsClient.ts",
+      "errors": 2,
+      "warnings": 4,
+      "issues": [
+        {
+          "line": 9,
+          "column": 7,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'SERVICE_ACCOUNT_FILE' is assigned a value but never used."
+        },
+        {
+          "line": 13,
+          "column": 19,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 69,
+          "column": 12,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'error' is defined but never used."
+        },
+        {
+          "line": 106,
+          "column": 22,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 137,
+          "column": 12,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'error' is defined but never used."
+        },
+        {
+          "line": 166,
+          "column": 12,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'error' is defined but never used."
+        }
+      ]
+    },
+    {
+      "file": "src/lib/sns-validator.ts",
+      "errors": 1,
+      "warnings": 1,
+      "issues": [
+        {
+          "line": 89,
+          "column": 58,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-explicit-any",
+          "message": "Unexpected any. Specify a different type."
+        },
+        {
+          "line": 96,
+          "column": 12,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'error' is defined but never used."
+        }
+      ]
+    },
+    {
+      "file": "test-sheet-name.js",
+      "errors": 1,
+      "warnings": 1,
+      "issues": [
+        {
+          "line": 2,
+          "column": 20,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-require-imports",
+          "message": "A `require()` style import is forbidden."
+        },
+        {
+          "line": 23,
+          "column": 12,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'error' is defined but never used."
+        }
+      ]
+    },
+    {
+      "file": "test-smtp.js",
+      "errors": 2,
+      "warnings": 1,
+      "issues": [
+        {
+          "line": 1,
+          "column": 12,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-require-imports",
+          "message": "A `require()` style import is forbidden."
+        },
+        {
+          "line": 2,
+          "column": 20,
+          "severity": "error",
+          "rule": "@typescript-eslint/no-require-imports",
+          "message": "A `require()` style import is forbidden."
+        },
+        {
+          "line": 33,
+          "column": 14,
+          "severity": "warning",
+          "rule": "@typescript-eslint/no-unused-vars",
+          "message": "'error' is defined but never used."
+        }
+      ]
+    }
+  ],
+  "rules": {
+    "@typescript-eslint/no-require-imports": 7,
+    "@typescript-eslint/no-unused-vars": 100,
+    "@typescript-eslint/no-explicit-any": 74,
+    "prefer-const": 3,
+    "react/no-unescaped-entities": 7
+  },
+  "totals": {
+    "errors": 91,
+    "warnings": 100
+  }
+}

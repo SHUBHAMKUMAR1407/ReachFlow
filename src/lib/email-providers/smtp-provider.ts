@@ -2,10 +2,11 @@
 // Nodemailer SMTP provider implementation
 
 import nodemailer from 'nodemailer';
+import type SMTPPool from 'nodemailer/lib/smtp-pool';
 import type { EmailMessage, EmailProvider, SendResult } from './types';
 
 export class SMTPProvider implements EmailProvider {
-  private transporter: any;
+  private transporter: nodemailer.Transporter<SMTPPool.SentMessageInfo>;
 
   constructor(config: {
     host: string;
@@ -41,11 +42,11 @@ export class SMTPProvider implements EmailProvider {
         success: true,
         messageId: info.messageId,
       };
-    } catch (error) {
-      console.error('[SMTP Provider] Send error:', error);
+    } catch {
+      console.error('[SMTP Provider] Send error:');
       return {
         success: false,
-        error: error instanceof Error ? error.message : 'Unknown SMTP error',
+        error: 'SMTP delivery failed',
       };
     }
   }

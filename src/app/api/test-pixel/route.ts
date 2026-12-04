@@ -1,3 +1,4 @@
+import { normalizeSpreadsheetId } from '@/lib/input-validation';
 import { NextRequest, NextResponse } from 'next/server'
 import { markSeen } from '@/lib/sheets'
 
@@ -32,7 +33,7 @@ export async function POST(req: NextRequest) {
         if (fs.existsSync(fromFile)) {
           raw = fs.readFileSync(fromFile, 'utf8')
         }
-      } catch (error) {
+      } catch {
         // File system not available (e.g., on Vercel), continue to other methods
         console.warn('[Test Pixel] File system access not available, trying other credential methods')
       }
@@ -61,7 +62,7 @@ export async function POST(req: NextRequest) {
     const sheetsClient = google.sheets({ version: 'v4', auth: googleAuthClient })
     
     const range = `${sheetName || 'Sheet1'}!E${rowNum}`
-    const resp = await sheetsClient.spreadsheets.values.get({ spreadsheetId, range })
+    const resp = await sheetsClient.spreadsheets.values.get({ spreadsheetId: normalizeSpreadsheetId(spreadsheetId), range })
     const emailId = resp.data.values?.[0]?.[0]
     
     if (!emailId) {
@@ -82,8 +83,8 @@ export async function POST(req: NextRequest) {
     }
 
     return NextResponse.json({ ok: true, email, emailId, rowNum })
-  } catch (e: any) {
+  } catch (e: unknown) {
     console.error('[Test Pixel] Error:', e)
-    return NextResponse.json({ error: e?.message || 'Unknown error' }, { status: 500 })
+    return NextResponse.json({ error: 'Request failed'}, { status: 500 })
   }
 }

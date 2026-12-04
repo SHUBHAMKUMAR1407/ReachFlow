@@ -85,7 +85,7 @@ export function StepEmailDesigner({ onNext, onBack }: { onNext: () => void, onBa
         <CardDescription>Use the Block-based Designer or switch to the Code Editor for full control.</CardDescription>
       </CardHeader>
       <CardContent>
-        <Input id="subject" placeholder="Email Subject" value={subject} onChange={(e) => setSubject(e.target.value)} className="mb-4" />
+        <Label htmlFor="subject" className="mb-2 block">Subject line</Label><Input id="subject" placeholder="Email Subject" value={subject} onChange={(e) => setSubject(e.target.value)} className="mb-4" />
         
         {headers.length > 0 && (
           <div className="mb-4 space-y-2">

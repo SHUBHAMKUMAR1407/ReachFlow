@@ -14,8 +14,7 @@ export async function POST(req: Request) {
     }
 
     // 3. MODEL SELECTION: Get the generative model
-    // Using 'gemini-pro' as it's a powerful and widely available text model
-    const model = genAI.getGenerativeModel({ model: 'gemini-2.5-flash' });
+    const model = genAI.getGenerativeModel({ model: process.env.GEMINI_MODEL || 'gemini-2.5-flash' });
 
     // 4. PROMPT ENGINEERING: The instructions for the AI are crucial.
     // We combine our strict instructions with the user's request.
@@ -41,8 +40,8 @@ export async function POST(req: Request) {
     // 6. RESPONSE: Send the generated HTML back to the frontend
     return NextResponse.json({ html: htmlContent });
 
-  } catch (error) {
-    console.error('Gemini AI HTML generation error:', error);
+  } catch {
+    console.error('Gemini AI HTML generation error:');
     return NextResponse.json({ error: 'Failed to generate email HTML' }, { status: 500 });
   }
 }

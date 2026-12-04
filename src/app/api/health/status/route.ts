@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { SESv2Client, GetConfigurationSetCommand } from '@aws-sdk/client-sesv2'
+import { SESClient, DescribeConfigurationSetCommand } from '@aws-sdk/client-ses'
 
 export async function GET() {
   const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || ''
@@ -8,7 +8,7 @@ export async function GET() {
   const accessKeyId = process.env.AWS_ACCESS_KEY_ID
   const secretAccessKey = process.env.AWS_SECRET_ACCESS_KEY
 
-  const result: any = {
+  const result = {
     baseUrl,
     baseUrlOk: !!baseUrl,
     pixelReachable: false,
@@ -23,7 +23,7 @@ export async function GET() {
       const u = `${baseUrl.replace(/\/$/, '')}/api/trk/open?emailId=_health&dryRun=1`
       const r = await fetch(u, { method: 'GET' })
       result.pixelReachable = r.ok
-    } catch (e) {
+    } catch {
       result.pixelReachable = false
     }
   }
@@ -31,10 +31,10 @@ export async function GET() {
   // SES configuration set check only (no event destination listing to avoid SDK version issues)
   if (result.sesEnvOk && configSet) {
     try {
-      const client = new SESv2Client({ region, credentials: { accessKeyId: accessKeyId!, secretAccessKey: secretAccessKey! } })
-      const cfg = await client.send(new GetConfigurationSetCommand({ ConfigurationSetName: configSet }))
+      const client = new SESClient({ region, credentials: { accessKeyId: accessKeyId!, secretAccessKey: secretAccessKey!, ...(process.env.AWS_SESSION_TOKEN ? { sessionToken: process.env.AWS_SESSION_TOKEN } : {}) } })
+      const cfg = await client.send(new DescribeConfigurationSetCommand({ ConfigurationSetName: configSet }))
       result.sesConfigSetOk = !!cfg
-    } catch (e) {
+    } catch {
       result.sesConfigSetOk = false
     }
   }

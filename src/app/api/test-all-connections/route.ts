@@ -62,14 +62,15 @@ export async function POST(request: Request) {
                     credentials: {
                         accessKeyId: process.env.AWS_ACCESS_KEY_ID!,
                         secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY!,
+                        ...(process.env.AWS_SESSION_TOKEN ? { sessionToken: process.env.AWS_SESSION_TOKEN } : {}),
                     },
                 });
 
                 // Test credentials by fetching account details
                 await sesClient.send(new GetAccountCommand({}));
                 sesVerified = true;
-            } catch (error) {
-                const errorMessage = error instanceof Error ? error.message : "Unknown AWS error.";
+            } catch {
+                const errorMessage = 'Connection verification failed';
                 return NextResponse.json({
                     error: `AWS SES verification failed: ${errorMessage}`,
                     sesSuccess: false
@@ -108,8 +109,8 @@ export async function POST(request: Request) {
                         imap.connect();
                     });
                     imapVerified = true;
-                } catch (error) {
-                    const errorMessage = error instanceof Error ? error.message : "Unknown IMAP error.";
+                } catch {
+                    const errorMessage = 'Connection verification failed';
                     return NextResponse.json({
                         sesSuccess: sesVerified,
                         imapSuccess: false,
@@ -173,8 +174,8 @@ export async function POST(request: Request) {
                     imapSuccess: true,
                     message: 'IMAP connection verified successfully.',
                 });
-            } catch (error) {
-                const errorMessage = error instanceof Error ? error.message : "Unknown IMAP error.";
+            } catch {
+                const errorMessage = 'Connection verification failed';
                 return NextResponse.json({
                     imapSuccess: false,
                     error: `IMAP check failed: ${errorMessage}`
@@ -217,8 +218,8 @@ export async function POST(request: Request) {
             });
             await smtpTransporter.verify();
             smtpVerified = true;
-        } catch (error) {
-            const errorMessage = error instanceof Error ? error.message : "Unknown SMTP error.";
+        } catch {
+            const errorMessage = 'Connection verification failed';
             return NextResponse.json({ error: `SMTP check failed: ${errorMessage}` }, { status: 400 });
         }
 
@@ -254,8 +255,8 @@ export async function POST(request: Request) {
                     imap.connect();
                 });
                 imapVerified = true;
-            } catch (error) {
-                const errorMessage = error instanceof Error ? error.message : "Unknown IMAP error.";
+            } catch {
+                const errorMessage = 'Connection verification failed';
                 return NextResponse.json({
                     smtpSuccess: smtpVerified,
                     imapSuccess: false,
@@ -275,9 +276,9 @@ export async function POST(request: Request) {
             message: 'Connection tests complete.',
         });
 
-    } catch (error) {
-        console.error("[API TEST ERROR]", error);
-        const errorMessage = error instanceof Error ? error.message : "An unexpected server error occurred.";
+    } catch {
+        console.error("[API TEST ERROR]");
+        const errorMessage = 'Connection verification failed';
         return NextResponse.json({ error: errorMessage }, { status: 500 });
     }
 }

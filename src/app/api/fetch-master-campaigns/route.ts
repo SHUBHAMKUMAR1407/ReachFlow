@@ -1,5 +1,6 @@
+import { errorDetails } from '@/lib/errors';
 import { NextRequest, NextResponse } from 'next/server';
-import { getActiveCampaigns, getRecipientsFromSheet } from '@/lib/sheets';
+import { getActiveCampaigns, getRecipientsFromSheet, type SheetRecipient } from '@/lib/sheets';
 
 export async function POST(request: NextRequest) {
   try {
@@ -54,7 +55,7 @@ export async function POST(request: NextRequest) {
     console.log(`[Fetch Master Campaigns] Campaign IDs: ${campaigns.map(c => c.spreadsheetId).join(', ')}`);
 
     // Fetch recipients from each campaign spreadsheet
-    const allRecipients: any[] = [];
+    const allRecipients: SheetRecipient[] = [];
     const allHeaders = new Set<string>();
     const campaignResults: Array<{
       spreadsheetId: string;
@@ -80,15 +81,15 @@ export async function POST(request: NextRequest) {
           // Filter non-replied recipients if requested
           let filteredRecipients = recipients;
           if (onlyNonReplied) {
-            filteredRecipients = recipients.filter((recipient: any) => {
-              const replied = recipient.replied === 'TRUE' || recipient.replied === true;
+            filteredRecipients = recipients.filter((recipient) => {
+              const replied = String(recipient.replied).toUpperCase() === 'TRUE';
               return !replied;
             });
             console.log(`[Fetch Master Campaigns] Campaign ${campaign.spreadsheetId}: Filtered to ${filteredRecipients.length} non-replied recipients (from ${recipients.length} total)`);
           }
           
           // Add campaign info to each recipient
-          const recipientsWithCampaign = filteredRecipients.map((recipient: any) => ({
+          const recipientsWithCampaign = filteredRecipients.map((recipient) => ({
             ...recipient,
             _campaignSpreadsheetId: campaign.spreadsheetId,
             _campaignSheetName: campaign.sheetName || 'Sheet1',
@@ -115,14 +116,14 @@ export async function POST(request: NextRequest) {
             error: 'No recipients found in spreadsheet',
           });
         }
-      } catch (error: any) {
-        console.error(`[Fetch Master Campaigns] Campaign ${campaign.spreadsheetId}: Error - ${error?.message || error}`);
+      } catch (error: unknown) {
+        console.error(`[Fetch Master Campaigns] Campaign ${campaign.spreadsheetId}: Error - ${errorDetails(error).message || error}`);
         campaignResults.push({
           spreadsheetId: campaign.spreadsheetId,
           sheetName: campaign.sheetName,
           recipientCount: 0,
           success: false,
-          error: error?.message || 'Unknown error',
+          error: 'Request failed',
         });
       }
     }
@@ -177,10 +178,10 @@ export async function POST(request: NextRequest) {
       onlyNonReplied
     });
 
-  } catch (error: any) {
-    console.error('[FETCH MASTER CAMPAIGNS ERROR]:', error);
+  } catch {
+    console.error('[FETCH MASTER CAMPAIGNS ERROR]:');
     return NextResponse.json(
-      { error: error?.message || 'Failed to fetch campaigns from master spreadsheet' },
+      { error: 'Request failed'},
       { status: 500 }
     );
   }

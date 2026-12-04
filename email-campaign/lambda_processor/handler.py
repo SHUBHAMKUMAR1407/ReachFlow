@@ -6,10 +6,16 @@ Receives campaign job messages, sends emails to recipients, and updates Google S
 import json
 import os
 import uuid
+import smtplib
+import ssl
+import hashlib
+import hmac
+from html import escape, unescape
+from email.message import EmailMessage
 import re
-from typing import Dict, List, Any
-from datetime import datetime
-from urllib.parse import urlencode, quote
+from typing import Dict, Any
+from datetime import datetime, timezone
+from urllib.parse import urlencode, urlsplit
 import boto3
 from botocore.exceptions import ClientError
 from google.oauth2 import service_account
@@ -17,7 +23,6 @@ from googleapiclient.discovery import build
 
 # Initialize AWS clients
 ses_client = boto3.client('ses', region_name=os.environ.get('AWS_SES_REGION', 'us-east-1'))
-s3_client = boto3.client('s3')
 
 # Google Sheets setup
 SCOPES = ['https://www.googleapis.com/auth/spreadsheets']
@@ -59,7 +64,6 @@ def update_campaign_status(spreadsheet_id: str, campaign_id: str, updates: Dict[
                 break
         
         if not row_num:
-            print(f"Campaign {campaign_id} not found in sheet")
             return
         
         # Prepare batch update data
@@ -98,10 +102,9 @@ def update_campaign_status(spreadsheet_id: str, campaign_id: str, updates: Dict[
                     'data': data
                 }
             ).execute()
-            print(f"Updated campaign {campaign_id} status: {updates}")
     
     except Exception as e:
-        print(f"Error updating campaign status: {e}")
+        print("Operation failed or could not be completed; sensitive details omitted.")
 
 def escape_sheet_name(sheet_name: str) -> str:
     """Escape sheet name for use in A1 notation (single quotes if contains special chars)."""
@@ -133,22 +136,20 @@ def find_row_by_email(spreadsheet_id: str, email: str, sheet_name: str = 'Sheet1
         try:
             spreadsheet_meta = sheet.get(spreadsheetId=spreadsheet_id).execute()
             available_sheets = [s['properties']['title'] for s in spreadsheet_meta.get('sheets', [])]
-            print(f"Available sheets in spreadsheet {spreadsheet_id}: {available_sheets}")
             
             # If the requested sheet name doesn't exist, use the first available sheet
             if sheet_name not in available_sheets and available_sheets:
-                print(f"WARNING: Sheet '{sheet_name}' not found. Using first available sheet: '{available_sheets[0]}'")
+                print("Operation failed or could not be completed; sensitive details omitted.")
                 actual_sheet_name = available_sheets[0]
             else:
                 actual_sheet_name = sheet_name
         except Exception as meta_error:
-            print(f"WARNING: Could not get sheet metadata: {meta_error}")
+            print("Operation failed or could not be completed; sensitive details omitted.")
             # Continue with provided sheet_name
         
         # Build range - use simple format for standard sheet names
         # Google Sheets API expects: "Sheet1!A:A" (no quotes for simple names)
         range_str = f'{actual_sheet_name}!A:A'
-        print(f"Searching for email '{email}' in range: {range_str} (spreadsheet: {spreadsheet_id})")
         
         try:
             result = sheet.values().get(
@@ -158,10 +159,9 @@ def find_row_by_email(spreadsheet_id: str, email: str, sheet_name: str = 'Sheet1
         except Exception as range_error:
             # If range fails, try with escaped sheet name
             if 'Unable to parse range' in str(range_error) or '400' in str(range_error):
-                print(f"Range error with '{range_str}', trying escaped version...")
+                print("Operation failed or could not be completed; sensitive details omitted.")
                 escaped = escape_sheet_name(actual_sheet_name)
                 range_str = f'{escaped}!A:A'
-                print(f"Trying escaped range: {range_str}")
                 result = sheet.values().get(
                     spreadsheetId=spreadsheet_id,
                     range=range_str
@@ -170,28 +170,18 @@ def find_row_by_email(spreadsheet_id: str, email: str, sheet_name: str = 'Sheet1
                 raise
         
         rows = result.get('values', [])
-        print(f"Found {len(rows)} rows in column A")
-        
-        # Log first few emails for debugging
-        for idx, row in enumerate(rows[:5]):
-            if row and len(row) > 0:
-                print(f"  Row {idx + 1}: '{row[0]}'")
-        
+
         # Search for email (case-insensitive)
         search_email = email.strip().lower()
         for idx, row in enumerate(rows):
             if row and len(row) > 0:
                 row_email = row[0].strip().lower() if row[0] else ''
                 if row_email == search_email:
-                    print(f"✅ Found match at row {idx + 1}: '{row[0]}' == '{email}'")
                     return idx + 1
         
-        print(f"❌ No match found for email '{email}' in {len(rows)} rows")
         return None
     except Exception as e:
-        print(f"Error finding row by email: {e}")
-        import traceback
-        traceback.print_exc()
+        print("Operation failed or could not be completed; sensitive details omitted.")
         return None
 
 def update_recipient_fields(spreadsheet_id: str, email: str, updates: Dict[str, Any], sheet_name: str = 'Sheet1'):
@@ -222,26 +212,23 @@ def update_recipient_fields(spreadsheet_id: str, email: str, updates: Dict[str, 
         try:
             spreadsheet_meta = sheet.get(spreadsheetId=spreadsheet_id).execute()
             available_sheets = [s['properties']['title'] for s in spreadsheet_meta.get('sheets', [])]
-            print(f"Available sheets in spreadsheet {spreadsheet_id}: {available_sheets}")
             
             # If the requested sheet name doesn't exist, use the first available sheet
             if sheet_name not in available_sheets and available_sheets:
-                print(f"WARNING: Sheet '{sheet_name}' not found. Using first available sheet: '{available_sheets[0]}'")
+                print("Operation failed or could not be completed; sensitive details omitted.")
                 actual_sheet_name = available_sheets[0]
             else:
                 actual_sheet_name = sheet_name
         except Exception as meta_error:
-            print(f"WARNING: Could not get sheet metadata: {meta_error}")
+            print("Operation failed or could not be completed; sensitive details omitted.")
             # Continue with provided sheet_name
         
         # Now find the row using the actual sheet name
         row_num = find_row_by_email(spreadsheet_id, email, actual_sheet_name)
         if not row_num:
-            print(f"ERROR: Email '{email}' not found in sheet '{actual_sheet_name}' of spreadsheet '{spreadsheet_id}'")
+            print("Operation failed or could not be completed; sensitive details omitted.")
             return False
-        
-        print(f"Found email '{email}' at row {row_num} in sheet '{actual_sheet_name}'")
-        
+
         # Column mapping (matching TypeScript SHEET_COLUMNS)
         column_map = {
             'email': 'A',
@@ -285,10 +272,8 @@ def update_recipient_fields(spreadsheet_id: str, email: str, updates: Dict[str, 
                     'range': range_str,
                     'values': [[str(value)]]
                 })
-                print(f"  Preparing update: {range_str} = {value}")
         
         if data:
-            print(f"Updating {len(data)} fields for {email} in spreadsheet {spreadsheet_id}, sheet '{actual_sheet_name}'...")
             try:
                 response = sheet.values().batchUpdate(
                     spreadsheetId=spreadsheet_id,
@@ -297,22 +282,16 @@ def update_recipient_fields(spreadsheet_id: str, email: str, updates: Dict[str, 
                         'data': data
                     }
                 ).execute()
-                print(f"✅ SUCCESS: Updated fields for {email} at row {row_num} in sheet '{actual_sheet_name}': {list(updates.keys())}")
-                print(f"Updated values: {updates}")
                 return True
             except Exception as update_error:
-                print(f"❌ ERROR updating fields: {update_error}")
-                import traceback
-                traceback.print_exc()
+                print("Operation failed or could not be completed; sensitive details omitted.")
                 return False
         else:
-            print(f"WARNING: No valid fields to update for {email}")
+            print("Operation failed or could not be completed; sensitive details omitted.")
             return False
     
     except Exception as e:
-        print(f"ERROR updating recipient fields for {email}: {e}")
-        import traceback
-        traceback.print_exc()
+        print("Operation failed or could not be completed; sensitive details omitted.")
         return False
 
 def column_index_to_letter(index: int) -> str:
@@ -347,7 +326,7 @@ def update_master_sheet_status(
         # Use provided sheet name or first available
         actual_sheet_name = master_sheet_name
         if master_sheet_name not in available_sheets and available_sheets:
-            print(f"WARNING: Master sheet '{master_sheet_name}' not found. Using first available: '{available_sheets[0]}'")
+            print("Operation failed or could not be completed; sensitive details omitted.")
             actual_sheet_name = available_sheets[0]
         
         # Read headers to find column indices
@@ -358,7 +337,6 @@ def update_master_sheet_status(
         ).execute()
         
         headers = header_result.get('values', [[]])[0] if header_result.get('values') else []
-        print(f"Master sheet headers: {headers}")
         
         # Find column indices (case-insensitive)
         def find_col_index(name: str) -> int:
@@ -400,11 +378,10 @@ def update_master_sheet_status(
             if len(row) > spreadsheet_id_col and row[spreadsheet_id_col]:
                 if str(row[spreadsheet_id_col]).strip() == str(campaign_spreadsheet_id).strip():
                     row_num = idx
-                    print(f"✅ Found campaign spreadsheet {campaign_spreadsheet_id} at row {row_num}")
                     break
         
         if not row_num:
-            print(f"⚠️  WARNING: Campaign spreadsheet {campaign_spreadsheet_id} not found in master sheet")
+            print("Operation failed or could not be completed; sensitive details omitted.")
             return False
         
         # Prepare batch update data
@@ -417,7 +394,6 @@ def update_master_sheet_status(
                 'range': range_str,
                 'values': [[updates['lastProcessed']]]
             })
-            print(f"  Preparing update: {range_str} = {updates['lastProcessed']}")
         
         if 'error' in updates and error_col >= 0:
             col_letter = column_index_to_letter(error_col)
@@ -426,7 +402,7 @@ def update_master_sheet_status(
                 'range': range_str,
                 'values': [[updates['error']]]
             })
-            print(f"  Preparing update: {range_str} = {updates['error']}")
+            print("Operation failed or could not be completed; sensitive details omitted.")
         
         if data:
             sheet.values().batchUpdate(
@@ -436,24 +412,20 @@ def update_master_sheet_status(
                     'data': data
                 }
             ).execute()
-            print(f"✅ Successfully updated master sheet row {row_num} for campaign {campaign_spreadsheet_id}")
             return True
         else:
-            print(f"⚠️  No valid columns to update (lastProcessed col: {last_processed_col}, error col: {error_col})")
+            print("Operation failed or could not be completed; sensitive details omitted.")
             return False
             
     except Exception as e:
-        print(f"ERROR updating master sheet status: {e}")
-        import traceback
-        traceback.print_exc()
+        print("Operation failed or could not be completed; sensitive details omitted.")
         return False
 
 def set_email_id_by_email(spreadsheet_id: str, email: str, email_id: str, sheet_name: str = 'Sheet1'):
     """Set emailId in column E for a given email address in column A."""
-    print(f"Setting emailId for {email}: {email_id}")
     result = update_recipient_fields(spreadsheet_id, email, {'emailId': email_id}, sheet_name)
     if not result:
-        print(f"WARNING: Failed to set emailId for {email}")
+        print("Operation failed or could not be completed; sensitive details omitted.")
     return result
 
 def personalize_html(html: str, recipient: Dict[str, str]) -> str:
@@ -461,8 +433,38 @@ def personalize_html(html: str, recipient: Dict[str, str]) -> str:
     result = html
     for key, value in recipient.items():
         pattern = re.compile(r'\{\{' + re.escape(key) + r'\}\}', re.IGNORECASE)
-        result = pattern.sub(value or '', result)
+        result = pattern.sub(lambda _: value or '', result)
     return result
+
+def tracking_signing_key():
+    key = os.environ.get('TRACKING_SIGNING_SECRET', '').encode('utf-8')
+    if len(key) < 32:
+        raise ValueError('TRACKING_SIGNING_SECRET must contain at least 32 UTF-8 bytes')
+    return key
+
+
+def assert_tracking_configured():
+    tracking_signing_key()
+    base = urlsplit(os.environ.get('NEXT_PUBLIC_BASE_URL', ''))
+    if base.scheme not in ('http', 'https') or not base.hostname or base.username is not None or base.password is not None:
+        raise ValueError('NEXT_PUBLIC_BASE_URL must be an HTTP(S) application URL without credentials')
+
+
+def signed_tracking_url(action, email_id, spreadsheet_id=None, sheet_name=None, target=''):
+    assert_tracking_configured()
+    sheet_name = sheet_name or 'Sheet1'
+    payload = json.dumps([1, action, email_id, spreadsheet_id or '', sheet_name, target or ''],
+                         ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+    signature = hmac.new(tracking_signing_key(), payload, hashlib.sha256).hexdigest()
+    params = {'v': '1', 'emailId': email_id, 'sheetName': sheet_name}
+    if spreadsheet_id:
+        params['sheetId'] = spreadsheet_id
+    if target:
+        params['url'] = target
+    params['sig'] = signature
+    base_url = os.environ.get('NEXT_PUBLIC_BASE_URL', '').rstrip('/')
+    return f'{base_url}/api/trk/{action}?{urlencode(params)}'
+
 
 def inject_open_pixel(html: str, email_id: str, spreadsheet_id: str = None, sheet_name: str = None) -> str:
     """Inject tracking pixel into HTML.
@@ -470,14 +472,7 @@ def inject_open_pixel(html: str, email_id: str, spreadsheet_id: str = None, shee
     Gmail-friendly approach: Use a visible spacer image that looks legitimate
     instead of hidden tracking pixel (which Gmail blocks).
     """
-    base_url = os.environ.get('NEXT_PUBLIC_BASE_URL', '')
-    params = f'emailId={email_id}'
-    if spreadsheet_id:
-        params += f'&sheetId={spreadsheet_id}'
-    if sheet_name:
-        params += f'&sheetName={sheet_name}'
-    
-    pixel_url = f'{base_url}/api/trk/open?{params}'
+    pixel_url = escape(signed_tracking_url('open', email_id, spreadsheet_id, sheet_name), quote=True)
     # Gmail-friendly: visible spacer image that looks legitimate
     pixel_tag = f'''
     <!-- Email spacer for layout -->
@@ -506,7 +501,7 @@ def wrap_links_with_tracking(html: str, email_id: str, spreadsheet_id: str = Non
     
     This works even when Gmail blocks pixel tracking.
     """
-    base_url = os.environ.get('NEXT_PUBLIC_BASE_URL', '')
+    tracking_signing_key()
     
     # Regex to match <a href="..."> tags
     # Pattern: <a followed by optional attributes, then href="..." or href='...', then optional attributes, then >
@@ -517,24 +512,21 @@ def wrap_links_with_tracking(html: str, email_id: str, spreadsheet_id: str = Non
     
     def replace_link(match):
         before = match.group(1) or ''
-        url = match.group(2)
+        url = unescape(match.group(2))
         after = match.group(3) or ''
         
         # Skip if it's already a tracking link or mailto/tel/anchor links
         if '/api/trk/' in url or url.startswith('mailto:') or url.startswith('tel:') or url.startswith('#'):
             return match.group(0)
+        try:
+            parsed = urlsplit(url)
+            if parsed.scheme.lower() not in ('http', 'https') or not parsed.hostname or parsed.username is not None or parsed.password is not None:
+                return match.group(0)
+        except ValueError:
+            return match.group(0)
         
         # Create tracking URL
-        params = {
-            'emailId': email_id,
-            'url': url
-        }
-        if spreadsheet_id:
-            params['sheetId'] = spreadsheet_id
-        if sheet_name:
-            params['sheetName'] = sheet_name
-        
-        tracked_url = f"{base_url}/api/trk/click?{urlencode(params)}"
+        tracked_url = escape(signed_tracking_url('click', email_id, spreadsheet_id, sheet_name, url), quote=True)
         
         # Replace href with tracked URL
         return f'<a {before}href="{tracked_url}"{after}>'
@@ -546,16 +538,9 @@ def add_view_in_browser_link(html: str, email_id: str, spreadsheet_id: str = Non
     
     This works even when Gmail blocks pixel tracking.
     """
-    base_url = os.environ.get('NEXT_PUBLIC_BASE_URL', '')
-    
-    from urllib.parse import urlencode
-    params = {'emailId': email_id}
-    if spreadsheet_id:
-        params['sheetId'] = spreadsheet_id
-    if sheet_name:
-        params['sheetName'] = sheet_name
-    
-    view_url = f"{base_url}/api/trk/click?{urlencode(params)}"
+    base = urlsplit(os.environ.get('NEXT_PUBLIC_BASE_URL', ''))
+    target = f'{base.scheme}://{base.netloc}'
+    view_url = escape(signed_tracking_url('click', email_id, spreadsheet_id, sheet_name, target), quote=True)
     
     view_link = f'''
     <div style="margin-top: 20px; padding-top: 20px; border-top: 1px solid #e0e0e0; text-align: center; font-size: 12px; color: #999;">
@@ -610,21 +595,71 @@ def send_email_ses(
         }
     
     except ClientError as e:
-        error_msg = e.response['Error']['Message']
-        print(f"SES error sending to {to}: {error_msg}")
+        error_msg = 'SES send failed'
+        print("Operation failed or could not be completed; sensitive details omitted.")
         return {
             'success': False,
             'error': error_msg
         }
     except Exception as e:
-        print(f"Error sending to {to}: {str(e)}")
+        print("Operation failed or could not be completed; sensitive details omitted.")
         return {
             'success': False,
-            'error': str(e)
+            'error': 'Email send failed'
         }
+
+def is_suppressed(recipient, spreadsheet_id, sheet_name):
+    """Check queued flags and current sheet; lookup failures stop sending."""
+    def blocked(values):
+        return any(str(values.get(key, '')).strip().lower() in
+                   {'true', 'yes', 'y', '1', 'suppressed', 'unsubscribed', 'bounced', 'complaint'}
+                   for key in ('suppressed', 'bounced', 'complaint', 'unsubscribed', 'status'))
+    if blocked(recipient):
+        return True
+    if not spreadsheet_id:
+        raise ValueError('Tracking spreadsheet required for suppression checks')
+    rows = get_sheets_service().spreadsheets().values().get(
+        spreadsheetId=spreadsheet_id,
+        range=f'{escape_sheet_name(sheet_name)}!A:R').execute().get('values', [])
+    for row in rows[1:]:
+        if row and row[0].strip().lower() == recipient['email'].strip().lower():
+            values = dict(zip(('bounced', 'bounceReason', 'complaint', 'suppressed'), row[11:15]))
+            values['status'] = row[17] if len(row) > 17 else ''
+            return blocked(values)
+    # A successful lookup with no matching row means the recipient was removed.
+    return True
+
+
+def send_email_smtp(from_address, to, subject, html, email_id, **kwargs):
+    """SMTP credentials come exclusively from the Lambda environment."""
+    host, port, user, password = (os.environ.get(key) for key in
+                                 ('SMTP_HOST', 'SMTP_PORT', 'SMTP_USER', 'SMTP_PASS'))
+    if not all((host, port, user, password)):
+        raise ValueError('SMTP_HOST/PORT/USER/PASS must be configured on the worker')
+    try:
+        port = int(port)
+        message = EmailMessage()
+        message['From'], message['To'], message['Subject'] = from_address, to, subject
+        message['Message-ID'] = f'<{email_id}@{user.split("@")[-1]}>'
+        message.set_content('Please view the HTML version of this message.')
+        message.add_alternative(html, subtype='html')
+        context = ssl.create_default_context()
+        client = smtplib.SMTP_SSL if port == 465 else smtplib.SMTP
+        with client(host, port, timeout=30, **({'context': context} if port == 465 else {})) as server:
+            if port != 465:
+                server.starttls(context=context)
+            server.login(user, password)
+            if server.send_message(message):
+                return {'success': False, 'error': 'SMTP recipient refused'}
+        return {'success': True, 'messageId': message['Message-ID']}
+    except Exception:
+        print("SMTP send failed; sensitive details omitted.")
+        return {'success': False, 'error': 'SMTP send failed'}
+
 
 def process_campaign_job(job: Dict[str, Any]) -> Dict[str, Any]:
     """Process a single campaign job from SQS."""
+    assert_tracking_configured()
     campaign_id = job['campaignId']
     subject = job['subject']
     html_content = job['htmlContent']
@@ -635,10 +670,22 @@ def process_campaign_job(job: Dict[str, Any]) -> Dict[str, Any]:
     master_spreadsheet_id = job.get('masterSpreadsheetId')
     master_sheet_name = job.get('masterSheetName', 'Sheet1')
     configuration_set = os.environ.get('AWS_SES_CONFIGURATION_SET')
-    
-    print(f"Processing campaign {campaign_id} with {len(recipients)} recipients")
-    print(f"Master spreadsheet: {master_spreadsheet_id}, default spreadsheet: {default_spreadsheet_id}")
-    
+    provider = job.get('emailProvider', os.environ.get('EMAIL_PROVIDER', 'ses'))
+    if provider not in ('ses', 'smtp'):
+        raise ValueError('Unsupported email provider')
+
+    # Resolve every suppression lookup before the first send. Transient failures
+    # here can safely retry the whole SQS message without a successful prefix.
+    preflight_suppressed = []
+    for recipient in recipients:
+        if not recipient.get('email', '').strip():
+            preflight_suppressed.append(False)
+            continue
+        preflight_suppressed.append(is_suppressed(
+            recipient,
+            recipient.get('_campaignSpreadsheetId') or default_spreadsheet_id,
+            recipient.get('_campaignSheetName') or default_sheet_name))
+
     # Update status to processing (use first recipient's spreadsheet or default)
     first_recipient_spreadsheet = None
     if recipients and len(recipients) > 0:
@@ -653,13 +700,14 @@ def process_campaign_job(job: Dict[str, Any]) -> Dict[str, Any]:
     results = {
         'sent': 0,
         'failed': 0,
+        'suppressed': 0,
         'errors': []
     }
     
     # Inline CSS once for all recipients
     html_inlined = inline_css(html_content)
     
-    for recipient in recipients:
+    for recipient_index, recipient in enumerate(recipients):
         email = recipient.get('email', '').strip()
         if not email:
             results['failed'] += 1
@@ -669,20 +717,23 @@ def process_campaign_job(job: Dict[str, Any]) -> Dict[str, Any]:
         # Use recipient's campaign spreadsheet if available (from master sheet), otherwise use default
         recipient_spreadsheet_id = recipient.get('_campaignSpreadsheetId') or default_spreadsheet_id
         recipient_sheet_name = recipient.get('_campaignSheetName') or default_sheet_name
-        
-        print(f"Processing recipient {email}")
-        print(f"  - Recipient has _campaignSpreadsheetId: {recipient.get('_campaignSpreadsheetId')}")
-        print(f"  - Recipient has _campaignSheetName: {recipient.get('_campaignSheetName')}")
-        print(f"  - Using spreadsheet: {recipient_spreadsheet_id}")
-        print(f"  - Using sheet: {recipient_sheet_name}")
-        print(f"  - Default spreadsheet: {default_spreadsheet_id}")
-        
-        # Log all recipient keys to debug
-        recipient_keys = list(recipient.keys())
-        print(f"  - Recipient keys: {recipient_keys}")
-        if '_campaignSpreadsheetId' not in recipient_keys:
-            print(f"  ⚠️  WARNING: _campaignSpreadsheetId not found in recipient! All recipients may use default spreadsheet.")
-        
+
+        if preflight_suppressed[recipient_index]:
+            results['suppressed'] += 1
+            continue
+        # Recheck for suppression changes since preflight. Do not replay an
+        # already-sent prefix when a late lookup fails; skip this recipient.
+        try:
+            suppressed_now = is_suppressed(recipient, recipient_spreadsheet_id, recipient_sheet_name)
+        except Exception:
+            results['failed'] += 1
+            results['errors'].append('Suppression recheck failed; recipient not sent')
+            print("Suppression recheck failed; recipient not sent.")
+            continue
+        if suppressed_now:
+            results['suppressed'] += 1
+            continue
+
         # Generate unique email ID
         email_id = str(uuid.uuid4())
         
@@ -699,16 +750,14 @@ def process_campaign_job(job: Dict[str, Any]) -> Dict[str, Any]:
         
         # Set emailId in recipient's campaign spreadsheet before sending
         if recipient_spreadsheet_id:
-            print(f"Setting emailId for {email} in spreadsheet {recipient_spreadsheet_id}...")
             email_id_set = set_email_id_by_email(recipient_spreadsheet_id, email, email_id, recipient_sheet_name)
             if not email_id_set:
-                print(f"WARNING: Could not set emailId for {email}, but continuing with send")
+                print("Operation failed or could not be completed; sensitive details omitted.")
         else:
-            print(f"WARNING: No spreadsheet_id for recipient {email}, skipping emailId update")
+            print("Operation failed or could not be completed; sensitive details omitted.")
         
         # Send email
-        print(f"Sending email to {email}...")
-        result = send_email_ses(
+        result = (send_email_smtp if provider == 'smtp' else send_email_ses)(
             from_address=from_address,
             to=email,
             subject=subject,
@@ -721,27 +770,31 @@ def process_campaign_job(job: Dict[str, Any]) -> Dict[str, Any]:
         
         if result['success']:
             results['sent'] += 1
-            print(f"SUCCESS: Email sent to {email}, messageId: {result.get('messageId')}")
             # Update multiple fields immediately after successful send in recipient's campaign spreadsheet
             if recipient_spreadsheet_id:
-                print(f"Updating spreadsheet fields for {email} in {recipient_spreadsheet_id} after successful send...")
-                update_success = update_recipient_fields(recipient_spreadsheet_id, email, {
-                    'status': 'Sent',
-                    'delivered': True,  # Mark as delivered since SES accepted it
-                    'deliveredAt': datetime.utcnow().isoformat() + 'Z'
-                }, recipient_sheet_name)
+                sent_updates = {'status': 'Sent'}
+                if provider == 'smtp':
+                    # Legacy follow-up eligibility uses SMTP acceptance as delivery.
+                    # This is not confirmation of recipient inbox delivery.
+                    sent_updates.update({
+                        'delivered': True,
+                        'deliveredAt': datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z')
+                    })
+                # SES delivery fields remain owned by SNS delivery events.
+                update_success = update_recipient_fields(
+                    recipient_spreadsheet_id, email, sent_updates, recipient_sheet_name)
                 if not update_success:
-                    print(f"ERROR: Failed to update spreadsheet fields for {email} after successful send")
+                    print("Operation failed or could not be completed; sensitive details omitted.")
             else:
-                print(f"WARNING: No spreadsheet_id for {email}, skipping field update")
+                print("Operation failed or could not be completed; sensitive details omitted.")
         else:
             results['failed'] += 1
             error_msg = result.get('error', 'Unknown error')
-            results['errors'].append(f"{email}: {error_msg}")
-            print(f"FAILED: Could not send email to {email}: {error_msg}")
+            results['errors'].append('Email send failed')
+            print("Operation failed or could not be completed; sensitive details omitted.")
             # Update status to "Failed" if send fails in recipient's campaign spreadsheet
             if recipient_spreadsheet_id:
-                print(f"Updating spreadsheet status to 'Failed' for {email} in {recipient_spreadsheet_id}...")
+                print("Operation failed or could not be completed; sensitive details omitted.")
                 update_recipient_fields(recipient_spreadsheet_id, email, {
                     'status': 'Failed'
                 }, recipient_sheet_name)
@@ -759,13 +812,12 @@ def process_campaign_job(job: Dict[str, Any]) -> Dict[str, Any]:
             'sentCount': results['sent'],
             'failedCount': results['failed'],
             'status': 'completed' if results['failed'] == 0 else 'completed',
-            'completedAt': datetime.utcnow().isoformat() + 'Z'
+            'completedAt': datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z')
         })
     
     # Update master spreadsheet status if provided
     if master_spreadsheet_id:
         try:
-            print(f"Updating master spreadsheet {master_spreadsheet_id} for processed campaigns...")
             
             # Collect all unique campaign spreadsheet IDs that were processed
             processed_campaigns = set()
@@ -777,9 +829,7 @@ def process_campaign_job(job: Dict[str, Any]) -> Dict[str, Any]:
             # Also add default spreadsheet if it was used
             if default_spreadsheet_id:
                 processed_campaigns.add(default_spreadsheet_id)
-            
-            print(f"Found {len(processed_campaigns)} unique campaigns to update in master sheet")
-            
+
             # Update each campaign's row in master spreadsheet
             for campaign_spreadsheet_id in processed_campaigns:
                 update_master_sheet_status(
@@ -787,18 +837,15 @@ def process_campaign_job(job: Dict[str, Any]) -> Dict[str, Any]:
                     master_sheet_name,
                     campaign_spreadsheet_id,
                     {
-                        'lastProcessed': datetime.utcnow().isoformat() + 'Z',
+                        'lastProcessed': datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z'),
                         'error': '' if results['failed'] == 0 else f"{results['failed']} emails failed"
                     }
                 )
             
-            print(f"✅ Successfully updated master spreadsheet for {len(processed_campaigns)} campaigns")
         except Exception as e:
-            print(f"WARNING: Could not update master spreadsheet status: {e}")
-            import traceback
-            traceback.print_exc()
+            print("Operation failed or could not be completed; sensitive details omitted.")
     
-    print(f"Campaign {campaign_id} completed: {results['sent']} sent, {results['failed']} failed")
+    print(f"Campaign completed: {results['sent']} sent, {results['failed']} failed, {results['suppressed']} suppressed")
     return results
 
 def lambda_handler(event, context):
@@ -807,8 +854,6 @@ def lambda_handler(event, context):
     Processes campaign jobs from SQS queue.
     """
     print(f"=== Lambda Invocation Started ===")
-    print(f"Event: {json.dumps(event, default=str)}")
-    print(f"Received {len(event.get('Records', []))} messages")
     
     if not event.get('Records'):
         print("WARNING: No records in event")
@@ -820,30 +865,22 @@ def lambda_handler(event, context):
     for idx, record in enumerate(event.get('Records', [])):
         message_body = None
         try:
-            print(f"\n=== Processing Message {idx + 1} ===")
-            print(f"Record: {json.dumps(record, default=str)}")
             
             # Parse SQS message
             message_body = json.loads(record['body'])
-            print(f"Parsed message body: campaignId={message_body.get('campaignId')}, recipients={len(message_body.get('recipients', []))}")
             
             # Process the campaign job
             results = process_campaign_job(message_body)
-            
-            print(f"✅ SUCCESS: Processed campaign {message_body['campaignId']}: {results}")
-        
+
         except json.JSONDecodeError as e:
-            error_msg = f"Failed to parse JSON from SQS message: {e}"
-            print(f"❌ ERROR: {error_msg}")
-            print(f"Record body: {record.get('body', 'N/A')}")
-            # Don't re-raise for JSON errors - message is malformed
-            continue
+            error_msg = 'Invalid campaign message JSON'
+            print("Operation failed or could not be completed; sensitive details omitted.")
+            # Malformed messages must reach the DLQ without exposing their body.
+            raise ValueError("Invalid campaign message JSON") from None
             
         except Exception as e:
-            error_msg = str(e)
-            print(f"❌ ERROR processing message: {error_msg}")
-            import traceback
-            traceback.print_exc()
+            error_msg = 'Campaign processing failed'
+            print("Operation failed or could not be completed; sensitive details omitted.")
             
             # Update campaign status to failed
             if message_body:
@@ -851,7 +888,7 @@ def lambda_handler(event, context):
                     spreadsheet_id = message_body.get('trackingSheetId')
                     campaign_id = message_body.get('campaignId')
                     if spreadsheet_id and campaign_id:
-                        print(f"Updating campaign status to 'failed' for {campaign_id}")
+                        print("Operation failed or could not be completed; sensitive details omitted.")
                         update_campaign_status(
                             spreadsheet_id,
                             campaign_id,
@@ -861,10 +898,10 @@ def lambda_handler(event, context):
                             }
                         )
                 except Exception as update_error:
-                    print(f"Failed to update campaign status: {update_error}")
+                    print("Operation failed or could not be completed; sensitive details omitted.")
             
-            # Re-raise to trigger SQS retry/DLQ
-            raise
+            # Trigger SQS retry/DLQ without logging the original exception.
+            raise RuntimeError("Campaign processing failed") from None
     
     print(f"=== Lambda Invocation Completed ===")
     return {

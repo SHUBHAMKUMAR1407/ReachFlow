@@ -73,7 +73,7 @@ const StylePanel: React.FC<StylePanelProps> = ({ selectedBlockId, setSelectedBlo
   if (!block) return null;
 
   return (
-    <Card className="w-80 h-full overflow-y-auto">
+    <Card className="w-full xl:w-80 xl:h-full overflow-y-auto">
       <CardHeader className="pb-4">
         <div className="flex items-center justify-between">
           <div>
@@ -295,7 +295,7 @@ const componentLibrary = [
 const defaultStyles = {
   text: { fontSize: '16px', color: '#333333', fontFamily: 'Arial, sans-serif', textAlign: 'left', fontWeight: 'normal', padding: '16px', backgroundColor: 'transparent' },
   image: { width: '100%', padding: '16px' },
-  button: { backgroundColor: '#3b82f6', color: '#ffffff', padding: '12px 24px', borderRadius: '6px', fontSize: '16px', textAlign: 'center', margin: '16px auto', border: 'none' },
+  button: { backgroundColor: '#4F46E5', color: '#ffffff', padding: '12px 24px', borderRadius: '6px', fontSize: '16px', textAlign: 'center', margin: '16px auto', border: 'none' },
   divider: { height: '1px', backgroundColor: '#e5e7eb', margin: '20px 0', border: 'none' },
   columns: {}, social: {},
 }as const;
@@ -486,8 +486,8 @@ const EmailBuilder: React.FC = () => {
       onDragEnd={handleDragEnd}
       onDragCancel={() => setActiveDragId(null)}
     >
-      <div className="flex h-screen bg-gray-50">
-        <div className="w-72 bg-white border-r border-gray-200 overflow-y-auto">
+      <div className="flex min-h-[640px] flex-col overflow-hidden rounded-xl border bg-muted xl:h-[850px] xl:flex-row">
+        <div className="w-full shrink-0 bg-card border-b xl:w-60 xl:border-b-0 xl:border-r border-border overflow-y-auto">
           <div className="p-6">
             <h2 className="text-xl font-bold mb-6">Components</h2>
             <div className="space-y-3">
@@ -510,10 +510,10 @@ const EmailBuilder: React.FC = () => {
           </div>
         </div>
 
-        <div className="flex-1 flex flex-col">
-          <div className="bg-white border-b border-gray-200 px-6 py-4 flex items-center justify-between">
+        <div className="min-w-0 flex-1 flex flex-col">
+          <div className="bg-white border-b border-gray-200 px-4 py-4 flex flex-wrap gap-3 items-center justify-between">
             <h1 className="text-2xl font-bold">Email Builder</h1>
-            <div className="flex items-center space-x-4">
+            <div className="flex flex-wrap items-center gap-2">
               <Tabs value={previewMode} onValueChange={(value) => setPreviewMode(value as PreviewMode)}>
                 <TabsList>
                   <TabsTrigger value="desktop"><Monitor className="w-4 h-4 mr-2" />Desktop</TabsTrigger>
@@ -524,7 +524,7 @@ const EmailBuilder: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex-1 p-8 overflow-auto bg-gray-100">
+          <div className="min-w-0 flex-1 p-4 sm:p-8 overflow-auto bg-muted">
             <div className={`mx-auto bg-white shadow-lg ${previewMode === 'mobile' ? 'max-w-sm' : 'max-w-2xl'}`}>
               <SortableContext items={emailBlocks.map(b => b.id)} strategy={verticalListSortingStrategy}>
                 <div className="p-4 space-y-2 min-h-[400px]"> {/* min-h to ensure drop zone exists when empty */}

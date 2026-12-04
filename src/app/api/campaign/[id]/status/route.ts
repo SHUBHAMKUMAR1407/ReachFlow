@@ -32,8 +32,8 @@ export async function GET(
               return NextResponse.json(status);
             }
           }
-        } catch (error) {
-          console.warn('[Campaign Status] Failed to search master spreadsheet:', error);
+        } catch {
+          console.warn('[Campaign Status] Failed to search master spreadsheet:');
         }
       }
       
@@ -64,10 +64,10 @@ export async function GET(
     }
 
     return NextResponse.json(status);
-  } catch (error: any) {
-    console.error('Campaign Status API Error:', error);
+  } catch {
+    console.error('Campaign Status API Error:');
     return NextResponse.json(
-      { message: 'Failed to fetch campaign status', error: error?.message || String(error) },
+      { message: 'Failed to fetch campaign status', error: 'Request failed'},
       { status: 500 }
     );
   }

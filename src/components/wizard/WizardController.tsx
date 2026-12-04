@@ -39,7 +39,17 @@ export function WizardController() {
 
   return (
     // Use the dynamic class here
-    <div className={containerClass}>
+    <div className={`${containerClass} wizard-workspace`}>
+      <nav aria-label="Campaign progress" className="mb-6">
+        <ol className="grid grid-cols-4 gap-1 rounded-2xl border bg-card p-2 sm:gap-3 sm:p-3">
+          {['Connect', 'Recipients', 'Design', 'Review & send'].map((label, index) => (
+            <li key={label} aria-current={step === index + 1 ? 'step' : undefined} className={`flex min-w-0 flex-col items-center gap-2 rounded-xl px-1 py-3 text-center sm:flex-row sm:px-3 ${step === index + 1 ? 'bg-primary/10 text-primary' : 'text-muted-foreground'}`}>
+              <span className={`flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${step >= index + 1 ? 'bg-primary text-primary-foreground' : 'bg-muted'}`}>{index + 1}</span>
+              <span className="text-[11px] font-medium sm:text-sm">{label}</span>
+            </li>
+          ))}
+        </ol>
+      </nav>
       {renderStep()}
     </div>
   );

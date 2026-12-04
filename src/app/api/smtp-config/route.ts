@@ -28,8 +28,8 @@ export async function GET() {
       configured: false,
       message: 'SMTP not configured via environment variables',
     });
-  } catch (error) {
-    console.error('[SMTP Config] Error:', error);
+  } catch {
+    console.error('[SMTP Config] Error:');
     return NextResponse.json(
       { configured: false, error: 'Failed to check SMTP configuration' },
       { status: 500 }

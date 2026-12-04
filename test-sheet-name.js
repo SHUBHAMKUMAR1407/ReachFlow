@@ -1,16 +1,17 @@
 // Quick script to check available sheets in your Google Sheet
-const { google } = require('googleapis');
-const path = require('path');
+
 
 async function checkSheets() {
+  const { google } = await import('googleapis');
   try {
     const auth = new google.auth.GoogleAuth({
-      keyFile: path.join(__dirname, 'google-credentials.json'),
+      keyFile: process.env.GOOGLE_SERVICE_ACCOUNT_KEY_FILE,
       scopes: ['https://www.googleapis.com/auth/spreadsheets.readonly'],
     });
 
     const sheets = google.sheets({ version: 'v4', auth });
-    const spreadsheetId = '1bR2uTULxz2qUHUbYx0GkJNgqSP98L4VFqoxeWvitgYk';
+    const spreadsheetId = process.env.DEFAULT_TRACKING_SHEET_ID;
+    if (!spreadsheetId || !process.env.GOOGLE_SERVICE_ACCOUNT_KEY_FILE) throw new Error('Configure the tracking sheet and service-account file');
 
     const response = await sheets.spreadsheets.get({
       spreadsheetId,
@@ -20,10 +21,13 @@ async function checkSheets() {
     response.data.sheets.forEach((sheet, index) => {
       console.log(`  ${index + 1}. "${sheet.properties.title}" (ID: ${sheet.properties.sheetId})`);
     });
-  } catch (error) {
-    console.error('Error:', error.message);
+  } catch {
+    console.error('Unable to inspect spreadsheet; check server configuration.');
   }
 }
 
-checkSheets();
+checkSheets().catch(() => {
+  console.error('Spreadsheet inspection could not start; check configuration.');
+  process.exitCode = 1;
+});
 

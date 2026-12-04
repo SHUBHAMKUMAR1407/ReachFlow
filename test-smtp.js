@@ -1,7 +1,5 @@
-const fs = require('fs');
-const nodemailer = require('nodemailer');
-
 async function test() {
+    const [{ default: fs }, { default: nodemailer }] = await Promise.all([import('node:fs'), import('nodemailer')]);
     const envFile = fs.readFileSync('.env', 'utf8');
     const env = {};
     envFile.split('\n').forEach(line => {
@@ -26,18 +24,16 @@ async function test() {
             },
         });
         
-        console.log("Verifying...", {
-            host: env.SMTP_HOST,
-            port: parseInt(env.SMTP_PORT || '465', 10),
-            user: env.SMTP_USER,
-            pass: env.SMTP_PASS
-        });
+        console.log('SMTP configuration loaded; credentials omitted.');
         
         await smtpTransporter.verify();
         console.log("Success!");
-    } catch (error) {
-        console.error("Error:", error.message);
+    } catch {
+        console.error('SMTP verification failed; check server configuration.');
     }
 }
 
-test();
+test().catch(() => {
+    console.error('SMTP verification could not start; check configuration.');
+    process.exitCode = 1;
+});

@@ -2,39 +2,38 @@
 "use client";
 
 import { useState, useRef } from 'react';
-import { useEffect, useMemo } from 'react';
 import { useWizardStore } from '@/store/wizardStore';
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
-import { Input } from "@/components/ui/input"; // Import Input component
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import { Badge } from "@/components/ui/badge";
 import { UploadCloud, FileText, XCircle, Download, Loader2, Info } from 'lucide-react';
 import { toast } from 'sonner';
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 
+interface MasterCampaignResult {
+  success: boolean;
+  spreadsheetId: string;
+  sheetName?: string;
+}
+
+interface MasterRecipientsResponse {
+  error?: string;
+  hint?: string;
+  instructions?: string[];
+  totalRecipients: number;
+  csvData: string;
+  campaigns: MasterCampaignResult[];
+}
+
 export function StepRecipients({ onNext, onBack }: { onNext: () => void, onBack: () => void }) {
   const { 
     recipients, headers, rawCsvData, setRecipientData, 
-    googleSheetId, setGoogleSheetId,
-    useMasterSpreadsheet, setUseMasterSpreadsheet,
-    masterSpreadsheetId, setMasterSpreadsheetId,
-    masterSheetName, setMasterSheetName
+    googleSheetId, setGoogleSheetId
   } = useWizardStore();
-  const [loadingTabs, setLoadingTabs] = useState(false);
-  const [availableTabs, setAvailableTabs] = useState<string[]>([]);
-  const googleSheetTab = useWizardStore((state) => state.googleSheetTab);
   const setGoogleSheetTab = useWizardStore((state) => state.setGoogleSheetTab);
   const [fileName, setFileName] = useState<string | null>(null);
-  const [isFetching, setIsFetching] = useState(false);
   const [isFetchingFromMaster, setIsFetchingFromMaster] = useState(false);
   const [fetchOnlyNonReplied, setFetchOnlyNonReplied] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -46,11 +45,6 @@ export function StepRecipients({ onNext, onBack }: { onNext: () => void, onBack:
         return;
     }
     setRecipientData(text);
-    // The parsing logic is in Zustand, we just need to wait a moment for the state to update
-    // A small timeout helps ensure the UI reflects the result of parsing large files
-    setTimeout(() => {
-        // The check will be against the store's state after it has been updated
-    }, 100);
   };
 
   const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -61,8 +55,8 @@ export function StepRecipients({ onNext, onBack }: { onNext: () => void, onBack:
     
     const reader = new FileReader();
     reader.onload = (e) => {
-      const text = e.target?.result as string;
-      if (text) {
+      const text = e.target?.result;
+      if (typeof text === 'string' && text) {
         processCsvText(text);
         toast.success(`Processed "${file.name}" successfully.`);
       } else {
@@ -90,71 +84,6 @@ export function StepRecipients({ onNext, onBack }: { onNext: () => void, onBack:
     setFileName(null);
   };
 
-  const handleFetchFromSheet = async () => {
-    if (!googleSheetId.trim()) {
-      return toast.error("Please enter a Google Sheet ID first");
-    }
-
-    setIsFetching(true);
-    toast.loading("Fetching recipients from Google Sheets...");
-
-    try {
-      const response = await fetch('/api/fetch-recipients', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ 
-          spreadsheetId: googleSheetId,
-          sheetName: googleSheetTab || undefined,
-        }),
-      });
-
-      const data = await response.json();
-      toast.dismiss();
-
-      if (!response.ok) {
-        throw new Error(data.error || 'Failed to fetch recipients');
-      }
-
-      // Load the CSV data into the UI
-      processCsvText(data.csvData);
-      setFileName(null);
-      
-      toast.success(`Loaded ${data.count} recipients from Google Sheets!`);
-    } catch (error) {
-      toast.dismiss();
-      if (error instanceof Error) {
-        toast.error("Failed to fetch recipients", { description: error.message });
-      }
-    } finally {
-      setIsFetching(false);
-    }
-  };
-
-  const handleLoadTabs = async () => {
-    if (!googleSheetId) {
-      toast.error('Please enter a Google Sheet ID');
-      return;
-    }
-    try {
-      setLoadingTabs(true);
-      const res = await fetch('/api/sheets/meta', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sheetId: googleSheetId }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data?.error || 'Failed to load tabs');
-      const tabs: string[] = data.availableSheets || [];
-      setAvailableTabs(tabs);
-      if (tabs.length && !googleSheetTab) setGoogleSheetTab(tabs[0]);
-      toast.success(`Found ${tabs.length} tab${tabs.length === 1 ? '' : 's'}`);
-    } catch (e: any) {
-      toast.error(e.message || 'Error loading tabs');
-    } finally {
-      setLoadingTabs(false);
-    }
-  };
-
   const handleFetchFromMaster = async () => {
     setIsFetchingFromMaster(true);
     const loadingMsg = fetchOnlyNonReplied 
@@ -172,7 +101,7 @@ export function StepRecipients({ onNext, onBack }: { onNext: () => void, onBack:
         }),
       });
 
-      const data = await response.json();
+      const data: MasterRecipientsResponse = await response.json();
       toast.dismiss();
 
       if (!response.ok) {
@@ -202,7 +131,7 @@ export function StepRecipients({ onNext, onBack }: { onNext: () => void, onBack:
       
       // Set the tracking spreadsheet ID to the first successful campaign's spreadsheet ID
       // This will be used for tracking this launch
-      const firstSuccessfulCampaign = data.campaigns.find((c: any) => c.success);
+      const firstSuccessfulCampaign = data.campaigns.find((c) => c.success);
       if (firstSuccessfulCampaign && !googleSheetId) {
         setGoogleSheetId(firstSuccessfulCampaign.spreadsheetId);
         if (firstSuccessfulCampaign.sheetName) {
@@ -210,7 +139,7 @@ export function StepRecipients({ onNext, onBack }: { onNext: () => void, onBack:
         }
       }
       
-      const successCount = data.campaigns.filter((c: any) => c.success).length;
+      const successCount = data.campaigns.filter((c) => c.success).length;
       const totalCampaigns = data.campaigns.length;
       const recipientType = fetchOnlyNonReplied ? 'non-replied recipients' : 'recipients';
       
@@ -283,8 +212,8 @@ export function StepRecipients({ onNext, onBack }: { onNext: () => void, onBack:
                   <AlertTitle>Master Spreadsheet Mode</AlertTitle>
                   <AlertDescription className="text-xs mt-1">
                     The system automatically uses <code className="px-1 py-0.5 bg-muted rounded">MASTER_SPREADSHEET_ID</code> from environment variables.
-                    Click "Fetch All Campaigns" to load recipients from all active campaigns listed in the master spreadsheet.
-                    Each recipient's tracking data (delivered, replied, status, etc.) will be updated in their respective campaign spreadsheet.
+                    Click &quot;Fetch All Campaigns&quot; to load recipients from all active campaigns listed in the master spreadsheet.
+                    Each recipient&apos;s tracking data (delivered, replied, status, etc.) will be updated in their respective campaign spreadsheet.
                   </AlertDescription>
                 </Alert>
                 
@@ -331,7 +260,7 @@ export function StepRecipients({ onNext, onBack }: { onNext: () => void, onBack:
                     {fetchOnlyNonReplied ? (
                       <> Load only recipients who have <strong>not replied</strong> from all active campaigns.</>
                     ) : (
-                      <> Click "Fetch All Campaigns" to load recipients from all active campaigns.</>
+                      <> Click &quot;Fetch All Campaigns&quot; to load recipients from all active campaigns.</>
                     )}
                     {' '}Each recipient will be tracked in their own campaign spreadsheet.
                   </p>
@@ -364,7 +293,7 @@ export function StepRecipients({ onNext, onBack }: { onNext: () => void, onBack:
                   <p className="text-xs text-amber-800 dark:text-amber-300 mt-2">
                     <strong>How it works:</strong> Each campaign spreadsheet contains recipient emails. 
                     When you send emails, tracking fields (delivered, deliveredAt, replied, repliedAt, status, etc.) 
-                    will be updated in each recipient's respective campaign spreadsheet automatically.
+                    will be updated in each recipient&apos;s respective campaign spreadsheet automatically.
                   </p>
                 </div>
               </div>
@@ -373,7 +302,7 @@ export function StepRecipients({ onNext, onBack }: { onNext: () => void, onBack:
         {recipients.length > 0 && (
           <div className="p-4 bg-muted rounded-md space-y-3">
             <div className="flex justify-between items-center">
-                <p className="font-semibold text-green-600">
+                <p className="font-semibold text-[#047857]">
                   Successfully found {recipients.length} recipients.
                 </p>
                 <Button variant="ghost" size="sm" onClick={handleClear}>

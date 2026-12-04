@@ -19,7 +19,8 @@ export class SESProvider implements EmailProvider {
     configurationSetName?: string;
   }) {
     const credentials = config.accessKeyId && config.secretAccessKey
-      ? { accessKeyId: config.accessKeyId, secretAccessKey: config.secretAccessKey }
+      ? { accessKeyId: config.accessKeyId, secretAccessKey: config.secretAccessKey,
+          ...(process.env.AWS_SESSION_TOKEN ? { sessionToken: process.env.AWS_SESSION_TOKEN } : {}) }
       : undefined;
 
     this.region = config.region;
@@ -48,39 +49,24 @@ export class SESProvider implements EmailProvider {
         message.headers['Thread-Topic']
       );
 
-      console.log(`[SES Provider] Sending email to: ${message.to}`);
-      console.log(`[SES Provider] Has threading headers: ${hasThreadingHeaders}`);
-      if (message.headers) {
-        console.log(`[SES Provider] Headers received:`, Object.keys(message.headers));
-        if (message.headers['In-Reply-To']) {
-          console.log(`[SES Provider] In-Reply-To: ${message.headers['In-Reply-To']}`);
-        }
-        if (message.headers['References']) {
-          console.log(`[SES Provider] References: ${message.headers['References']}`);
-        }
-      }
-
       if (hasThreadingHeaders) {
         // Use Raw email format for threading support
-        console.log(`[SES Provider] Using RAW email format for threading`);
         return await this.sendRawEmail(message);
       } else {
         // Use Simple format for non-threaded emails (faster and simpler)
-        console.log(`[SES Provider] Using SIMPLE email format`);
         return await this.sendSimpleEmail(message);
       }
-    } catch (error) {
-      console.error('[SES Provider] Send error:', error);
+    } catch {
+      console.error('[SES Provider] Send error:');
       return {
         success: false,
-        error: error instanceof Error ? error.message : 'Unknown SES error',
+        error: 'SES delivery failed',
       };
     }
   }
 
   private async sendSimpleEmail(message: EmailMessage): Promise<SendResult> {
     // Separate email headers from SES tags
-    const emailHeaders: Record<string, string> = {};
     const emailTags: Array<{ Name: string; Value: string }> = [];
     
     // X-* headers are custom tracking headers, not email headers
@@ -90,7 +76,7 @@ export class SESProvider implements EmailProvider {
           emailTags.push({ Name: key, Value: value });
         } else {
           // Other headers can't be used in Simple format, log warning
-          console.warn(`[SES Provider] Header "${key}" cannot be used in Simple format, ignoring`);
+          console.warn('[SES Provider] Unsupported header ignored in Simple format');
         }
       }
     }
@@ -147,9 +133,6 @@ export class SESProvider implements EmailProvider {
     // Generate Message-ID for this email
     const messageId = message.headers?.['Message-ID'] || `<${randomUUID()}@${message.from.split('@')[1] || 'example.com'}>`;
     
-    console.log(`[SES Raw Email] Building email with threading headers`);
-    console.log(`[SES Raw Email] To: ${message.to}`);
-    console.log(`[SES Raw Email] Subject: ${message.subject}`);
     
     // Build RFC 5322 email message
     const lines: string[] = [];
@@ -169,7 +152,6 @@ export class SESProvider implements EmailProvider {
         // Include threading headers (In-Reply-To, References, Thread-Index, Thread-Topic)
         // Skip X-* tracking headers (except we'll add them as SES tags)
         if (key === 'In-Reply-To' || key === 'References' || key === 'Thread-Index' || key === 'Thread-Topic') {
-          console.log(`[SES Raw Email] Adding header: ${key}: ${value}`);
           lines.push(`${key}: ${value}`);
           threadingHeadersAdded = true;
         }
@@ -178,7 +160,6 @@ export class SESProvider implements EmailProvider {
     
     if (!threadingHeadersAdded) {
       console.warn(`[SES Raw Email] WARNING: No threading headers were added!`);
-      console.log(`[SES Raw Email] Available headers:`, Object.keys(message.headers || {}));
     }
     
     // Empty line between headers and body
@@ -189,9 +170,6 @@ export class SESProvider implements EmailProvider {
     
     const rawMessage = Buffer.from(lines.join('\r\n'));
     
-    // Log the raw email headers (not the body)
-    const headerSection = lines.slice(0, lines.indexOf('')).join('\n');
-    console.log(`[SES Raw Email] Final headers:\n${headerSection}`);
     
     const command = new SendRawEmailCommand({
       RawMessage: {

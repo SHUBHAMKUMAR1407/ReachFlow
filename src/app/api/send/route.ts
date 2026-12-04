@@ -1,8 +1,10 @@
+import { assertTrackingConfigured, appendTrackingPixel, wrapTrackingLinks, addTrackingViewLink } from '@/lib/tracking';
+import { isSuppressed, normalizeSpreadsheetId } from '@/lib/input-validation';
 import { NextResponse } from 'next/server';
 import { randomUUID } from 'crypto';
 import juice from 'juice';
 import { enqueueCampaignJob } from '@/lib/sqs';
-import { createCampaignJob, updateCampaignJobStatus } from '@/lib/sheets';
+import { createCampaignJob, updateCampaignJobStatus, getRecipientsFromSheet } from '@/lib/sheets';
 import { createEmailProvider } from '@/lib/email-providers';
 
 type Recipient = Record<string, string>;
@@ -25,90 +27,53 @@ interface RequestBody {
   masterSheetName?: string;
 }
 
+class RequestValidationError extends Error {}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function optionalString(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string') throw new RequestValidationError('Expected a string');
+  return value;
+}
+
+function parseRequestBody(value: unknown): RequestBody {
+  if (!isRecord(value) || typeof value.subject !== 'string' || typeof value.htmlContent !== 'string' || !Array.isArray(value.recipients)) {
+    throw new RequestValidationError('Invalid campaign request');
+  }
+  const recipients = value.recipients.map((recipient: unknown): Recipient => {
+    if (!isRecord(recipient)) throw new RequestValidationError('Invalid recipient');
+    const parsed: Recipient = {};
+    for (const [key, cell] of Object.entries(recipient)) {
+      if (typeof cell !== 'string') throw new RequestValidationError('Recipient fields must be strings');
+      parsed[key] = cell;
+    }
+    return parsed;
+  });
+  let smtpConfig: SmtpConfig | undefined;
+  if (value.smtpConfig !== undefined) {
+    const smtp = value.smtpConfig;
+    if (!isRecord(smtp) || typeof smtp.host !== 'string' || typeof smtp.user !== 'string' || typeof smtp.pass !== 'string' ||
+        typeof smtp.port !== 'number' || !Number.isInteger(smtp.port) || smtp.port < 1 || smtp.port > 65535) {
+      throw new RequestValidationError('Invalid SMTP configuration');
+    }
+    smtpConfig = { host: smtp.host, port: smtp.port, user: smtp.user, pass: smtp.pass };
+  }
+  return {
+    subject: value.subject, htmlContent: value.htmlContent, recipients, smtpConfig,
+    spreadsheetId: optionalString(value.spreadsheetId), sheetName: optionalString(value.sheetName),
+    masterSpreadsheetId: optionalString(value.masterSpreadsheetId), masterSheetName: optionalString(value.masterSheetName),
+  };
+}
+
 function personalizeHtml(html: string, recipient: Recipient): string {
   let result = html;
   for (const key of Object.keys(recipient)) {
-    const regex = new RegExp(`{{${key}}}`, 'g');
-    result = result.replace(regex, recipient[key] ?? '');
+    result = result.split(`{{${key}}}`).join(recipient[key] ?? '');
   }
   return result;
-}
-
-function injectOpenPixel(html: string, emailId: string, spreadsheetId?: string, sheetName?: string) {
-  const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || '';
-  const params = new URLSearchParams({ emailId });
-  if (spreadsheetId) params.set('sheetId', spreadsheetId);
-  if (sheetName) params.set('sheetName', sheetName);
-  const pixelUrl = `${baseUrl}/api/trk/open?${params.toString()}`;
-  
-  // Gmail-friendly pixel injection:
-  // 1. Use a visible spacer image (Gmail blocks hidden tracking pixels)
-  // 2. Make it look like a legitimate email spacer
-  // 3. Place it at the end of the email content, not hidden
-  const pixelTag = `
-    <!-- Email spacer for layout -->
-    <table border="0" cellpadding="0" cellspacing="0" width="100%" style="margin-top: 20px;">
-      <tr>
-        <td align="center" style="padding: 0;">
-          <img src="${pixelUrl}" alt=" " width="1" height="1" style="display: block; width: 1px; height: 1px; border: 0;" />
-        </td>
-      </tr>
-    </table>
-  `;
-  return html.includes('</body>') ? html.replace('</body>', `${pixelTag}</body>`) : html + pixelTag;
-}
-
-/**
- * Wrap links with click tracking that also marks email as seen
- * This works even when Gmail blocks pixel tracking
- */
-function wrapLinksWithTracking(html: string, emailId: string, spreadsheetId?: string, sheetName?: string): string {
-  const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || '';
-  
-  // Match all href attributes in anchor tags
-  // This regex finds <a href="..."> and replaces with tracked version
-  const linkRegex = /<a\s+([^>]*\s+)?href=["']([^"']+)["']([^>]*)>/gi;
-  
-  return html.replace(linkRegex, (match, before, url, after) => {
-    // Skip if it's already a tracking link or mailto/tel links
-    if (url.includes('/api/trk/') || url.startsWith('mailto:') || url.startsWith('tel:') || url.startsWith('#')) {
-      return match;
-    }
-    
-    // Create tracking URL
-    const trackingParams = new URLSearchParams({
-      emailId,
-      url: encodeURIComponent(url)
-    });
-    if (spreadsheetId) trackingParams.set('sheetId', spreadsheetId);
-    if (sheetName) trackingParams.set('sheetName', sheetName);
-    
-    const trackedUrl = `${baseUrl}/api/trk/click?${trackingParams.toString()}`;
-    
-    // Replace href with tracked URL
-    return `<a ${before || ''}href="${trackedUrl}"${after}>`;
-  });
-}
-
-/**
- * Add "View in browser" link that marks email as seen
- */
-function addViewInBrowserLink(html: string, emailId: string, spreadsheetId?: string, sheetName?: string): string {
-  const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || '';
-  const params = new URLSearchParams({ emailId });
-  if (spreadsheetId) params.set('sheetId', spreadsheetId);
-  if (sheetName) params.set('sheetName', sheetName);
-  
-  // Create a "view in browser" link that marks as seen
-  const viewUrl = `${baseUrl}/api/trk/click?${params.toString()}&url=${encodeURIComponent(baseUrl)}`;
-  
-  const viewLink = `
-    <div style="text-align: center; padding: 20px; font-size: 12px; color: #666;">
-      <a href="${viewUrl}" style="color: #666; text-decoration: underline;">View in browser</a>
-    </div>
-  `;
-  
-  return html.includes('</body>') ? html.replace('</body>', `${viewLink}</body>`) : html + viewLink;
 }
 
 async function sendEmailsSynchronously(
@@ -133,134 +98,170 @@ async function sendEmailsSynchronously(
       : undefined,
   });
 
-  const results = { success: 0, failed: 0, errors: [] as string[] };
-  const inlined = juice(htmlContent);
+  try {
+    const results = { success: 0, failed: 0, errors: [] as string[] };
+    const inlined = juice(htmlContent);
 
-  for (const r of recipients) {
-    const to = r.email?.trim();
-    if (!to) {
-      results.failed++;
-      results.errors.push('Missing recipient.email');
-      continue;
-    }
-
-    // Use recipient's campaign spreadsheet if available (from master sheet), otherwise use default
-    const recipientSpreadsheetId = (r as any)._campaignSpreadsheetId || spreadsheetId;
-    const recipientSheetName = (r as any)._campaignSheetName || sheetName || 'Sheet1';
-
-    const emailId = randomUUID();
-    const bodyPersonalized = personalizeHtml(inlined, r);
-    
-    // Add multiple tracking methods:
-    // 1. Pixel tracking (works for non-Gmail clients)
-    // 2. Link click tracking (works for Gmail - marks as seen when any link is clicked)
-    // 3. "View in browser" link (works for Gmail - marks as seen when clicked)
-    let bodyWithTracking = injectOpenPixel(bodyPersonalized, emailId, recipientSpreadsheetId, recipientSheetName);
-    bodyWithTracking = wrapLinksWithTracking(bodyWithTracking, emailId, recipientSpreadsheetId, recipientSheetName);
-    bodyWithTracking = addViewInBrowserLink(bodyWithTracking, emailId, recipientSpreadsheetId, recipientSheetName);
-
-    try {
-      if (recipientSpreadsheetId) {
-        const { setEmailIdByEmail } = await import('@/lib/sheets');
-        await setEmailIdByEmail(recipientSpreadsheetId, to, emailId, recipientSheetName);
-      }
-
-      const res = await provider.send({
-        from: providerType === 'ses' ? process.env.EMAIL_SENDER_ADDRESS || 'noreply@example.com' : smtpConfig!.user,
-        fromName: process.env.EMAIL_SENDER_NAME || 'QuickMail',
-        to,
-        subject,
-        html: bodyWithTracking,
-        headers: {
-          'X-Email-Id': emailId,
-          ...(recipientSpreadsheetId ? { 'X-Sheet-Id': recipientSpreadsheetId } : {}),
-          ...(recipientSheetName ? { 'X-Sheet-Name': recipientSheetName } : {}),
-        },
-        tags: {
-          emailId,
-          ...(recipientSpreadsheetId ? { sheetId: recipientSpreadsheetId } : {}),
-          ...(recipientSheetName ? { sheetName: recipientSheetName } : {}),
-        },
-      });
-
-      if (res.success) {
-        results.success++;
-        // Update status, delivered, and deliveredAt immediately after successful send
-        if (spreadsheetId) {
-          try {
-            const { batchUpdateByEmailId } = await import('@/lib/sheets');
-            await batchUpdateByEmailId(spreadsheetId, emailId, {
-              status: 'Sent',
-              delivered: true,
-              deliveredAt: new Date().toISOString()
-            }, sheetName || 'Sheet1');
-          } catch (e) {
-            console.warn(`[Send] Failed to update recipient fields for ${to}:`, e);
-          }
-        }
-      } else {
+    for (const r of recipients) {
+      const to = r.email?.trim();
+      if (!to) {
         results.failed++;
-        results.errors.push(`Failed to send to ${to}: ${res.error || 'Unknown error'}`);
-        // Update status to "Failed" if send fails
-        if (spreadsheetId) {
-          try {
-            const { batchUpdateByEmailId } = await import('@/lib/sheets');
-            await batchUpdateByEmailId(spreadsheetId, emailId, {
-              status: 'Failed'
-            }, sheetName || 'Sheet1');
-          } catch (e) {
-            console.warn(`[Send] Failed to update status for ${to}:`, e);
+        results.errors.push('Missing recipient.email');
+        continue;
+      }
+
+      // Use recipient's campaign spreadsheet if available (from master sheet), otherwise use default
+      const recipientSpreadsheetId = r._campaignSpreadsheetId || spreadsheetId;
+      const recipientSheetName = r._campaignSheetName || sheetName || 'Sheet1';
+
+      const emailId = randomUUID();
+      const bodyPersonalized = personalizeHtml(inlined, r);
+
+      // Add multiple tracking methods:
+      // 1. Pixel tracking (works for non-Gmail clients)
+      // 2. Link click tracking (works for Gmail - marks as seen when any link is clicked)
+      // 3. "View in browser" link (works for Gmail - marks as seen when clicked)
+      let bodyWithTracking = appendTrackingPixel(bodyPersonalized, emailId, recipientSpreadsheetId, recipientSheetName);
+      bodyWithTracking = wrapTrackingLinks(bodyWithTracking, emailId, recipientSpreadsheetId, recipientSheetName);
+      bodyWithTracking = addTrackingViewLink(bodyWithTracking, emailId, recipientSpreadsheetId, recipientSheetName);
+
+      try {
+        if (recipientSpreadsheetId) {
+          const { setEmailIdByEmail } = await import('@/lib/sheets');
+          await setEmailIdByEmail(recipientSpreadsheetId, to, emailId, recipientSheetName);
+        }
+
+        const res = await provider.send({
+          from: providerType === 'ses' ? process.env.EMAIL_SENDER_ADDRESS || 'noreply@example.com' : smtpConfig!.user,
+          fromName: process.env.EMAIL_SENDER_NAME || 'ReachFlow',
+          to,
+          subject,
+          html: bodyWithTracking,
+          headers: {
+            'X-Email-Id': emailId,
+            ...(recipientSpreadsheetId ? { 'X-Sheet-Id': recipientSpreadsheetId } : {}),
+            ...(recipientSheetName ? { 'X-Sheet-Name': recipientSheetName } : {}),
+          },
+          tags: {
+            emailId,
+            ...(recipientSpreadsheetId ? { sheetId: recipientSpreadsheetId } : {}),
+            ...(recipientSheetName ? { sheetName: recipientSheetName } : {}),
+          },
+        });
+
+        if (res.success) {
+          results.success++;
+          // Update status, delivered, and deliveredAt immediately after successful send
+          if (recipientSpreadsheetId) {
+            try {
+              const { batchUpdateByEmailId } = await import('@/lib/sheets');
+              await batchUpdateByEmailId(recipientSpreadsheetId, emailId, {
+                status: 'Sent',
+                delivered: true,
+                deliveredAt: new Date().toISOString()
+              }, recipientSheetName);
+            } catch {
+              console.warn(`[Send] Failed to update recipient fields for ${to}:`);
+            }
+          }
+        } else {
+          results.failed++;
+          results.errors.push(`Failed to send to ${to}`);
+          // Update status to "Failed" if send fails
+          if (recipientSpreadsheetId) {
+            try {
+              const { batchUpdateByEmailId } = await import('@/lib/sheets');
+              await batchUpdateByEmailId(recipientSpreadsheetId, emailId, {
+                status: 'Failed'
+              }, recipientSheetName);
+            } catch {
+              console.warn(`[Send] Failed to update status for ${to}:`);
+            }
           }
         }
+      } catch {
+        results.failed++;
+        results.errors.push(`Failed to send to ${to}`);
       }
-    } catch (e: any) {
-      results.failed++;
-      results.errors.push(`Failed to send to ${to}: ${e?.message || 'Unknown error'}`);
+
+      // Update progress every 10 emails
+      if (spreadsheetId && (results.success + results.failed) % 10 === 0) {
+        try {
+          await updateCampaignJobStatus(spreadsheetId, campaignId, {
+            sentCount: results.success,
+            failedCount: results.failed,
+          });
+        } catch {
+          console.warn('[Send] Failed to update progress:');
+        }
+      }
     }
 
-    // Update progress every 10 emails
-    if (spreadsheetId && (results.success + results.failed) % 10 === 0) {
+
+    // Final update
+    if (spreadsheetId) {
       try {
         await updateCampaignJobStatus(spreadsheetId, campaignId, {
           sentCount: results.success,
           failedCount: results.failed,
+          status: 'completed',
+          completedAt: new Date().toISOString(),
         });
-      } catch (e) {
-        console.warn('[Send] Failed to update progress:', e);
+      } catch {
+        console.warn('[Send] Failed to update final status:');
       }
     }
-  }
 
-  await provider.close?.();
-
-  // Final update
-  if (spreadsheetId) {
-    try {
-      await updateCampaignJobStatus(spreadsheetId, campaignId, {
-        sentCount: results.success,
-        failedCount: results.failed,
-        status: 'completed',
-        completedAt: new Date().toISOString(),
-      });
-    } catch (e) {
-      console.warn('[Send] Failed to update final status:', e);
+    return results;
+  } finally {
+    try { await provider.close?.(); } catch {
+      console.warn('[Send] Email provider cleanup failed');
     }
   }
-
-  return results;
 }
 
 export async function POST(request: Request) {
   try {
-    const body = (await request.json()) as RequestBody;
-    const { smtpConfig, recipients, subject, htmlContent, spreadsheetId, sheetName, masterSpreadsheetId, masterSheetName } = body;
+    const body = parseRequestBody(await request.json());
+    try { assertTrackingConfigured(); } catch {
+      return NextResponse.json({ message: 'Configure the tracking signing secret and application origin before sending.' }, { status: 503 });
+    }
+    const { smtpConfig, subject, htmlContent, sheetName, masterSheetName } = body;
+    const spreadsheetId = body.spreadsheetId ? normalizeSpreadsheetId(body.spreadsheetId) : undefined;
+    const masterSpreadsheetId = body.masterSpreadsheetId ? normalizeSpreadsheetId(body.masterSpreadsheetId) : undefined;
+    let recipients = body.recipients;
 
-    if (!recipients?.length || !subject || !htmlContent) {
+    if (!Array.isArray(recipients) || !recipients.length || !subject || !htmlContent) {
       return NextResponse.json({ message: 'Missing required fields for sending email.' }, { status: 400 });
     }
 
     const providerType = process.env.EMAIL_PROVIDER || 'smtp';
-    
+    if (providerType !== 'smtp' && providerType !== 'ses') {
+      return NextResponse.json({ message: 'Configure EMAIL_PROVIDER as smtp or ses.' }, { status: 503 });
+    }
+
+    // Load server-side suppression state; client-provided flags cannot override it.
+    const blockedBySheet = new Map<string, Set<string>>();
+    for (const recipient of recipients) {
+      const id = recipient._campaignSpreadsheetId || spreadsheetId;
+      const tab = recipient._campaignSheetName || sheetName || 'Sheet1';
+      if (!id) continue;
+      const normalized = normalizeSpreadsheetId(id);
+      if (recipient._campaignSpreadsheetId) recipient._campaignSpreadsheetId = normalized;
+      const key = JSON.stringify([normalized, tab]);
+      if (!blockedBySheet.has(key)) {
+        const data = await getRecipientsFromSheet(normalized, tab);
+        blockedBySheet.set(key, new Set(data.recipients.filter(isSuppressed).map(row => String(Object.entries(row).find(([key]) => ['email', 'e-mail', 'email address', 'emailaddress', 'mail'].includes(key.trim().toLowerCase()))?.[1] || '').trim().toLowerCase())));
+      }
+    }
+    recipients = recipients.filter(recipient => {
+      if (isSuppressed(recipient)) return false;
+      const id = recipient._campaignSpreadsheetId || spreadsheetId;
+      const tab = recipient._campaignSheetName || sheetName || 'Sheet1';
+      return !id || !blockedBySheet.get(JSON.stringify([id, tab]))?.has(recipient.email?.trim().toLowerCase());
+    });
+    if (!recipients.length) return NextResponse.json({ message: 'No eligible recipients' }, { status: 400 });
+
     let finalSmtpConfig = smtpConfig;
     if (providerType === 'smtp' && (!finalSmtpConfig || !finalSmtpConfig.host || !finalSmtpConfig.pass)) {
         const envSmtpHost = process.env.SMTP_HOST;
@@ -276,12 +277,12 @@ export async function POST(request: Request) {
         }
     }
 
-    if (providerType === 'smtp' && !finalSmtpConfig) {
+    if (providerType === 'smtp' && (!finalSmtpConfig?.host || !finalSmtpConfig.user || !finalSmtpConfig.pass)) {
       return NextResponse.json({ message: 'SMTP configuration required when EMAIL_PROVIDER is smtp' }, { status: 400 });
     }
 
     if (providerType === 'ses') {
-      const required = ['AWS_SES_REGION', 'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY'];
+      const required = ['AWS_SES_REGION', 'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'EMAIL_SENDER_ADDRESS'];
       const missing = required.filter((v) => !process.env[v]);
       if (missing.length) {
         return NextResponse.json({ message: `AWS SES environment variables not configured: ${missing.join(', ')}` }, { status: 400 });
@@ -295,8 +296,8 @@ export async function POST(request: Request) {
     if (spreadsheetId) {
       try {
         await createCampaignJob(spreadsheetId, campaignId, subject, recipients.length);
-      } catch (error) {
-        console.warn('[Send] Failed to create campaign job tracking:', error);
+      } catch {
+        console.warn('[Send] Failed to create campaign job tracking:');
       }
     }
 
@@ -304,7 +305,10 @@ export async function POST(request: Request) {
     // Note: For Vercel deployments, use SQS for large campaigns to avoid timeout
     // Vercel Hobby: 10s timeout, Pro: 60s timeout, Enterprise: 300s timeout
     const queueUrl = process.env.AWS_SQS_QUEUE_URL;
-    
+
+    if (queueUrl && providerType === 'smtp' && (!process.env.SMTP_HOST || !process.env.SMTP_USER || !process.env.SMTP_PASS)) {
+      return NextResponse.json({ message: 'Async SMTP requires server SMTP configuration' }, { status: 400 });
+    }
     if (queueUrl) {
       // Async mode: Enqueue job to SQS (recommended for production)
       const enqueueResult = await enqueueCampaignJob({
@@ -314,35 +318,34 @@ export async function POST(request: Request) {
         recipients,
         trackingSheetId: spreadsheetId, // Keep for backward compatibility, but recipients have their own
         trackingSheetName: sheetName,
-        emailProvider: providerType as 'smtp' | 'ses',
-        smtpConfig: finalSmtpConfig,
-        fromAddress: providerType === 'ses' 
-          ? process.env.EMAIL_SENDER_ADDRESS || 'noreply@example.com' 
-          : finalSmtpConfig!.user,
+        emailProvider: providerType,
+        fromAddress: providerType === 'ses'
+          ? process.env.EMAIL_SENDER_ADDRESS || 'noreply@example.com'
+          : process.env.SMTP_USER!,
         masterSpreadsheetId,
         masterSheetName,
       });
 
       if (!enqueueResult.success) {
-        return NextResponse.json({ 
-          message: `Failed to enqueue campaign: ${enqueueResult.error}` 
+        return NextResponse.json({
+          message: 'Failed to enqueue campaign'
         }, { status: 500 });
       }
 
-      return NextResponse.json({ 
-        message: 'Campaign queued successfully', 
+      return NextResponse.json({
+        message: 'Campaign queued successfully',
         campaignId,
         recipientCount: recipients.length
       });
     } else {
       // Sync mode: Send emails immediately (fallback when SQS not configured)
       console.log('[Send] SQS not configured, sending emails synchronously');
-      
+
       if (spreadsheetId) {
         try {
           await updateCampaignJobStatus(spreadsheetId, campaignId, { status: 'processing' });
-        } catch (e) {
-          console.warn('[Send] Failed to update status to processing:', e);
+        } catch {
+          console.warn('[Send] Failed to update status to processing:');
         }
       }
 
@@ -354,23 +357,24 @@ export async function POST(request: Request) {
         spreadsheetId,
         sheetName,
         finalSmtpConfig,
-        providerType,
-        masterSpreadsheetId,
-        masterSheetName
+        providerType
       );
 
-      return NextResponse.json({ 
+      return NextResponse.json({
         message: `Campaign completed. Sent: ${results.success}, Failed: ${results.failed}`,
         campaignId,
         recipientCount: recipients.length,
         results
       });
     }
-  } catch (error: any) {
-    console.error('Email Sending API Error:', error);
-    return NextResponse.json({ 
-      message: 'An unexpected server error occurred.', 
-      error: error?.message || String(error) 
+  } catch (error: unknown) {
+    if (error instanceof RequestValidationError || error instanceof SyntaxError) {
+      return NextResponse.json({ message: 'Invalid campaign request.' }, { status: 400 });
+    }
+    console.error('Email Sending API Error:');
+    return NextResponse.json({
+      message: 'An unexpected server error occurred.',
+      error: 'Email sending failed'
     }, { status: 500 });
   }
 }

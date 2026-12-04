@@ -1,16 +1,14 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  turbopack: { root: process.cwd() },
+  outputFileTracingRoot: process.cwd(),
   // Vercel deployment optimizations
   output: 'standalone', // Optimize for serverless deployment
   
   
 
-  // Disable TypeScript errors during build
-  // TODO: Fix TypeScript errors and re-enable
-  typescript: {
-    ignoreBuildErrors: true,
-  },
+  // TypeScript errors must fail production builds.
   
   // Ensure proper handling of environment variables
   env: {

@@ -30,8 +30,8 @@ export async function GET() {
       configured: false,
       message: 'IMAP not configured via environment variables',
     });
-  } catch (error) {
-    console.error('[IMAP Config] Error:', error);
+  } catch {
+    console.error('[IMAP Config] Error:');
     return NextResponse.json(
       { configured: false, error: 'Failed to check IMAP configuration' },
       { status: 500 }

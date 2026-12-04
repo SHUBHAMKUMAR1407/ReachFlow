@@ -1,155 +1,94 @@
-# QuickMail - Email Campaign Management Platform
+﻿# ReachFlow
 
-A powerful Next.js application for sending personalized email campaigns with tracking, automated follow-ups, and Google Sheets integration.
+**Smarter Outreach. Meaningful Connections.**
 
-## Features
+ReachFlow is a professional email campaign management and automation platform built with Next.js with a four-step sending wizard, SMTP or Amazon SES delivery, Google Sheets tracking, and optional reply scanning and AI follow-ups. It is an evolving single-operator application, not a completed multi-tenant service.
 
-- 📧 **Multi-Provider Email Sending**: Support for SMTP and AWS SES
-- 📊 **Google Sheets Integration**: Track campaigns, opens, clicks, and replies
-- 🎯 **Email Tracking**: Open tracking, click tracking, and reply detection
-- 🤖 **Automated Follow-ups**: AI-powered follow-up emails with configurable rules
-- 🎨 **Visual Email Editor**: Drag-and-drop email builder with code editor
-- 📈 **Campaign Analytics**: Real-time tracking in Google Sheets
-- ⚡ **Async Processing**: AWS SQS integration for large campaigns
+## Getting started
 
-## Getting Started
+1. Follow [Environment setup](ENVIRONMENT_SETUP.md) and copy `.env.example` to `.env.local`, replacing placeholders privately.
+2. Set `APP_AUTH_USER` and `APP_AUTH_PASSWORD`. Temporary HTTP Basic Auth in `src/proxy.ts` fails closed in every environment when either is missing.
+3. Run `npm ci`, then `npm run dev`, and open `http://localhost:3000` using the operator credentials.
+4. Follow [Google Sheets setup](GOOGLE_SHEETS_SETUP.md) before a Sheets-backed campaign. Use controlled recipients for delivery tests.
 
-### Prerequisites
+Use a runtime compatible with the installed Next.js 16 release; Node 22 LTS is the setup baseline. The manifest uses React 19. Older README references to Next.js 15 and Node 18 are obsolete.
 
-- Node.js 18+ 
-- npm, yarn, pnpm, or bun
-- Google Cloud Service Account (for Sheets API)
-- SMTP credentials or AWS SES setup
+## Existing versus planned
 
-### Local Development
+| Area | Implemented in source | Remaining work |
+| --- | --- | --- |
+| Campaign wizard | Provider settings, CSV/Sheets recipients, visual/HTML editor, review and send | Persistent drafts and tenant accounts |
+| Delivery | Nodemailer SMTP, SES adapter, synchronous send or SQS enqueue | Durable idempotency and unified retry policy |
+| Tracking | Pixels, click redirects, reply marking, SNS/SES events | Signed tracking links and reliable event ledger |
+| Sheets | Recipient import, event state, CampaignJobs and optional master registry | Schema migration and transactional storage |
+| Automation | IMAP scanning, scheduled/template/Gemini follow-ups | Unified sequence policy and human approval inbox |
+| Access | Temporary single-operator Basic Auth | Tenant isolation, roles, sessions and audit history |
 
-1. **Clone the repository**
-   ```bash
-   git clone <your-repo-url>
-   cd smtp_mail
-   ```
+`vercel.json` currently has an empty `crons` array. Automation is not enabled by the presence of scheduler examples. Reply checking records mailbox state; scheduled follow-ups can still send after recorded replies. Read [AI behavior](AI_FOLLOWUP_GUIDE.md) before scheduling.
 
-2. **Install dependencies**
-   ```bash
-   npm install
-   ```
+## Project map
 
-3. **Set up environment variables**
-   Create a `.env.local` file (see [VERCEL_DEPLOYMENT.md](./VERCEL_DEPLOYMENT.md) for all variables):
-   ```bash
-   # Required
-   GOOGLE_SERVICE_ACCOUNT_KEY_BASE64=<your-base64-encoded-key>
-   NEXT_PUBLIC_BASE_URL=http://localhost:3000
-   
-   # Email Provider
-   EMAIL_PROVIDER=smtp
-   
-   # IMAP (for reply detection)
-   IMAP_HOST=imap.gmail.com
-   IMAP_PORT=993
-   IMAP_USER=your-email@gmail.com
-   IMAP_PASS=your-app-password
-   ```
+| Path | Responsibility |
+| --- | --- |
+| `src/app/page.tsx`, `src/app/layout.tsx` | App entry, layout and branding |
+| `src/proxy.ts` | Operator gate and explicit public route exceptions |
+| `src/components/wizard/01-StepSmtpConfig.tsx` | Provider and mailbox configuration |
+| `src/components/wizard/02-StepRecipients.tsx` | Recipient import |
+| `src/components/wizard/03-StepEmailDesigner.tsx` | Design step |
+| `src/components/wizard/04-StepReviewSend.tsx` | Review, submission and job progress |
+| `src/components/wizard/EmailBuilder.tsx`, `CodeEditor.tsx` | Block and HTML editors |
+| `src/store/wizardStore.ts` | Zustand state and starter content |
+| `src/lib/blockToHtml.ts` | Block-to-email conversion |
+| `src/app/api/send/route.ts` | Campaign creation, synchronous send or enqueue |
+| `src/lib/email-providers/` | SMTP/SES adapters and common message types |
+| `src/lib/sqs.ts` | Queue submission |
+| `src/lib/sheets.ts` | Primary Sheets client, recipients, tracking and job status |
+| `src/lib/sheetsClient.ts` | Separate legacy client with different credential names |
+| `src/lib/input-validation.ts` | Spreadsheet ID validation and suppression helpers |
+| `src/app/api/trk/` | Open, click and reply tracking |
+| `src/app/api/ses/`, `src/lib/sns-validator.ts` | SES event processing and SNS trust checks |
+| `src/app/api/cron/` | Reply scanner and follow-up processor |
+| `src/app/api/campaign/[id]/status/` | Sheets-backed job status |
+| `src/app/api/fetch-recipients/`, `fetch-master-campaigns/`, `sheets/meta/` | Import and metadata routes |
+| `src/app/api/smtp-config/`, `imap-config/`, `health/status/` | Configuration and health information |
+| `src/app/api/test-*/`, `generate-html/` | Diagnostics and HTML generation; inspect side effects before invocation |
+| `email-campaign/` | Separate Python SAM email worker applications and tests |
+| `aws-lambda/` | Python scheduler bridge, SAM and AWS documentation |
+| `.github/workflows/cron-jobs.yml` | Optional GitHub scheduler integration |
+| `run-imap-checker-local.js`, `monitor-sqs.sh` | Local mailbox and queue utilities |
+| `tests/security.test.cjs` | Offline operator/SNS/suppression checks |
+| `exampleMail.html` | Inert ReachFlow template using reserved example links |
 
-4. **Run the development server**
-   ```bash
-   npm run dev
-   ```
+## Commands and verification
 
-5. **Open your browser**
-   Navigate to [http://localhost:3000](http://localhost:3000)
-
-## Deployment
-
-### Deploy to Vercel
-
-This app is ready for Vercel deployment! See the comprehensive guide:
-
-📖 **[VERCEL_DEPLOYMENT.md](./VERCEL_DEPLOYMENT.md)** - Complete deployment guide
-
-**Quick Deploy:**
-1. Push your code to GitHub
-2. Import project on [vercel.com/new](https://vercel.com/new)
-3. Configure environment variables (see deployment guide)
-4. Deploy!
-
-### Environment Variables
-
-See [VERCEL_DEPLOYMENT.md](./VERCEL_DEPLOYMENT.md#environment-variables) for complete list.
-
-**Required:**
-- `GOOGLE_SERVICE_ACCOUNT_KEY_BASE64` - Google Sheets API credentials
-- `NEXT_PUBLIC_BASE_URL` - Your app URL
-- Email provider config (SMTP or SES)
-
-**Optional:**
-- `AWS_SQS_QUEUE_URL` - For async email sending
-- `GEMINI_API_KEY` - For AI follow-up generation
-- `IMAP_*` - For reply detection
-
-## Project Structure
-
-```
-smtp_mail/
-├── src/
-│   ├── app/              # Next.js app router
-│   │   ├── api/          # API routes
-│   │   │   ├── send/     # Email sending endpoint
-│   │   │   ├── trk/      # Tracking endpoints
-│   │   │   └── cron/     # Scheduled jobs
-│   │   └── page.tsx      # Main page
-│   ├── components/       # React components
-│   │   └── wizard/      # Multi-step wizard
-│   ├── lib/             # Utilities
-│   │   ├── email-providers/  # SMTP/SES providers
-│   │   └── sheets.ts    # Google Sheets integration
-│   └── store/           # Zustand state management
-├── vercel.json          # Vercel configuration
-└── next.config.ts       # Next.js configuration
+```sh
+npm ci
+npm run dev
+npm test
+npm run typecheck
+npm run lint
+npm run build
+npm start
 ```
 
-## Key Features
+`npm start` requires a successful build. `npm run imap-checker` is a live mailbox utility, not a unit test. Python worker tests are separate. See [Project review](PROJECT_REVIEW.md#validation-record) for the recorded validation results and limitations; do not infer production readiness from a build.
 
-### 1. Email Sending
-- Support for SMTP and AWS SES
-- Personalized emails with `{{variable}}` templating
-- Inline CSS processing for email compatibility
+## Guides
 
-### 2. Tracking
-- **Open Tracking**: Pixel + link click tracking (Gmail-compatible)
-- **Click Tracking**: All links wrapped with tracking
-- **Reply Detection**: IMAP-based automatic reply detection
+- [Code quality and stability report](CODE_QUALITY_REPORT.md)
+- [Persistent architecture hardening plan](docs/ARCHITECTURE_HARDENING_PLAN.md)
 
-### 3. Google Sheets Integration
-- Recipient management
-- Campaign tracking
-- Real-time status updates
+- [Environment setup](ENVIRONMENT_SETUP.md)
+- [Vercel deployment](VERCEL_DEPLOYMENT.md)
+- [Google Sheets setup](GOOGLE_SHEETS_SETUP.md)
+- [AI follow-up guide](AI_FOLLOWUP_GUIDE.md)
+- [Cron examples](examples/cron-setup-examples.md)
+- [Security](SECURITY.md)
+- [Project review](PROJECT_REVIEW.md)
+- [AWS scheduler documentation](aws-lambda/README.md) and [email worker documentation](email-campaign/README.md)
 
-### 4. Automated Follow-ups
-- AI-powered follow-up generation (Gemini)
-- Configurable rules and delays
-- Automatic scheduling via Vercel Cron
+## Attribution and license evidence
 
-## Tech Stack
+The original root README identified the project as **QuickMail - Email Campaign Management Platform**, and the original package name was `smtp_mail`. ReachFlow is the current rebrand. These historical names are provenance, not proof of authorship or ownership. The previous `exampleMail.html` advertised HireZapp; its marketing names and testimonial claims are not project attribution evidence.
 
-- **Framework**: Next.js 15 (App Router)
-- **Language**: TypeScript
-- **Styling**: Tailwind CSS
-- **State**: Zustand
-- **Email**: Nodemailer (SMTP) / AWS SES
-- **Storage**: Google Sheets API
-- **Queue**: AWS SQS (optional)
-- **AI**: Google Gemini
-
-## Documentation
-
-- **[VERCEL_DEPLOYMENT.md](./VERCEL_DEPLOYMENT.md)** - Complete Vercel deployment guide
-- **[AI_FOLLOWUP_GUIDE.md](./AI_FOLLOWUP_GUIDE.md)** - AI follow-up setup guide
-
-## License
-
-[Add your license here]
-
-## Support
-
-For issues and questions, please open a GitHub issue.
+The original README license section contained only `[Add your license here]`. No license grant is inferred from that placeholder, and this rebrand does not introduce one. Preserve existing notices and obtain an explicit license from the rights holder before treating this repository as licensed for redistribution. No upstream repository or author is asserted without evidence.

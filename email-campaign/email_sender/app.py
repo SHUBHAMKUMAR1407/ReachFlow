@@ -16,16 +16,16 @@ from premailer import transform
 import datetime
 
 # --- CONFIGURATION (Loaded from Lambda Environment Variables) ---
-SERVICE_ACCOUNT_FILE = os.getenv('SERVICE_ACCOUNT_FILE', 'hirezapp-e360834ad79b.json')
+SERVICE_ACCOUNT_FILE = os.getenv('SERVICE_ACCOUNT_FILE', 'service-account.json')
 SECRETS_CLIENT = boto3.client('secretsmanager')
-SHEET_NAME = 'Sheet1'
+SHEET_NAME = os.getenv('DEFAULT_SHEET_NAME', 'Sheet1')
 OPENROUTER_API_KEY = os.getenv('OPENROUTER_API_KEY')
-SMTP_SERVER = 'smtppro.zoho.in'
-SMTP_PORT = 465
-IMAP_SERVER = 'imappro.zoho.in'
-IMAP_PORT = 993
-EMAIL_USER = os.getenv('EMAIL_USER')
-EMAIL_PASS = os.getenv('EMAIL_PASS')
+SMTP_SERVER = os.getenv('SMTP_HOST', '')
+SMTP_PORT = int(os.getenv('SMTP_PORT', '587'))
+IMAP_SERVER = os.getenv('IMAP_HOST', '')
+IMAP_PORT = int(os.getenv('IMAP_PORT', '993'))
+EMAIL_USER = os.getenv('SMTP_USER')
+EMAIL_PASS = os.getenv('SMTP_PASS')
 
 
 def normalize_addr(addr: str) -> str:
@@ -52,7 +52,7 @@ def load_email_template():
         with open('email.html', 'r', encoding='utf-8') as file:
             return file.read()
     except Exception as e:
-        print(f"Error loading email template: {e}")
+        print("Operation failed or could not be completed; sensitive details omitted.")
         return None
 
 def get_sheets_service():
@@ -74,23 +74,20 @@ def ensure_sheet_header(spreadsheet_id, sheet_name='Sheet1'):
         values = result.get('values', [])
         
         if not values or values[0] != header:
-            print(f"Header missing or incorrect in sheet {spreadsheet_id}. Creating/updating header.")
             sheets.values().update(
                 spreadsheetId=spreadsheet_id,
                 range=f'{sheet_name}!A1',
                 valueInputOption='RAW',
                 body={'values': [header]}
             ).execute()
-        else:
-            print(f"Header already exists in sheet {spreadsheet_id}.")
     except Exception as e:
-        print(f"ERROR: Could not ensure header for sheet {spreadsheet_id}: {e}")
+        print("Operation failed or could not be completed; sensitive details omitted.")
 
 def generate_email_subject(company, profile):
-    return f"Transform Your Hiring Process at {company} with HireZapp"
+    return f"Transform Your Hiring Process at {company} with ReachFlow"
 
 def generate_followup_body(hr_name, company, profile):
-    return f"Dear {hr_name},\n\nI'm following up on my previous email about how HireZapp can help streamline your {profile} hiring process at {company}.\n\nDid you get a chance to review the information? I'd be happy to answer any questions or schedule a quick 15-minute demo to show you how our platform works.\n\nLooking forward to hearing from you.\n\nBest regards,\nThe HireZapp Team"
+    return f"Dear {hr_name},\n\nI'm following up on my previous email about how ReachFlow can help streamline your {profile} hiring process at {company}.\n\nDid you get a chance to review the information? I'd be happy to answer any questions or schedule a quick 15-minute demo to show you how our platform works.\n\nLooking forward to hearing from you.\n\nBest regards,\nThe ReachFlow Team"
 
 def update_conversation_status(spreadsheet_id, sheet_name='Sheet1'):
     """
@@ -140,15 +137,13 @@ def update_conversation_status(spreadsheet_id, sheet_name='Sheet1'):
                 'range': f'{sheet_name}!K{idx}',
                 'values': [[new_status]]
             })
-            print(f"Row {idx}: {company} - Status updated to: {new_status}")
     
     if updates:
         try:
             body = {'valueInputOption': 'RAW', 'data': updates}
             sheets.values().batchUpdate(spreadsheetId=spreadsheet_id, body=body).execute()
-            print(f"Successfully updated {len(updates)} conversation statuses.")
         except Exception as e:
-            print(f"Error updating conversation statuses: {e}")
+            print("Operation failed or could not be completed; sensitive details omitted.")
 
 def generate_email(company, hr_name, profile, hr_email="", html_content=""):
     if not html_content: return None
@@ -166,23 +161,26 @@ def generate_email(company, hr_name, profile, hr_email="", html_content=""):
 def send_email(to_email, subject, body, smtp_config, is_html=False):
     """Sends an email using the provided SMTP configuration."""
     if not all(k in smtp_config for k in ['host', 'port', 'user', 'pass']):
-        print(f"ERROR: SMTP configuration is incomplete. Could not send email to {to_email}.")
+        print("SMTP send failed; sensitive details omitted.")
         return False
         
     msg = MIMEMultipart('alternative')
     msg.attach(MIMEText(body, 'html' if is_html else 'plain', 'utf-8'))
-    msg['From'] = email.utils.formataddr(('HireZapp Team', smtp_config['user']))
+    msg['From'] = email.utils.formataddr(('ReachFlow Team', smtp_config['user']))
     msg['To'] = to_email
     msg['Subject'] = subject
 
     try:
-        with smtplib.SMTP_SSL(smtp_config['host'], smtp_config['port']) as server:
+        import ssl
+        client = smtplib.SMTP_SSL if smtp_config['port'] == 465 else smtplib.SMTP
+        with client(smtp_config['host'], smtp_config['port'], timeout=30) as server:
+            if smtp_config['port'] != 465:
+                server.starttls(context=ssl.create_default_context())
             server.login(smtp_config['user'], smtp_config['pass'])
             server.sendmail(smtp_config['user'], to_email, msg.as_string())
-        # print(f"Email sent successfully to {to_email}") # This can get noisy, print in the calling function instead.
         return True
     except Exception as e:
-        print(f"ERROR: Failed to send email to {to_email} using {smtp_config['user']}: {e}")
+        print("SMTP send failed; sensitive details omitted.")
         return False
 
 def is_likely_reply(subject, body_snippet="", from_email="", original_subject=""):
@@ -199,11 +197,11 @@ def is_likely_reply(subject, body_snippet="", from_email="", original_subject=""
         if indicator in subject_lower:
             return True
 
-    hirezapp_terms = [
-        'hirezapp', 'hiring', 'recruitment', 'opportunity', 'position',
+    reachflow_terms = [
+        'reachflow', 'hiring', 'recruitment', 'opportunity', 'position',
         'job', 'interview', 'resume', 'cv', 'candidate'
     ]
-    for term in hirezapp_terms:
+    for term in reachflow_terms:
         if term in subject_lower:
             return True
 
@@ -234,7 +232,7 @@ def list_all_folders(mailbox: MailBox) -> list:
         for f in mailbox.folder.list():
             folders.append(f.name)
     except Exception as e:
-        print(f"Warning: Could not list folders: {e}")
+        print("Operation failed or could not be completed; sensitive details omitted.")
     return folders
 
 def candidate_folders(all_folders: list) -> list:
@@ -257,7 +255,6 @@ def candidate_folders(all_folders: list) -> list:
     if "INBOX" not in preferred and any(f.lower() == "inbox" for f in all_folders):
         preferred.append([f for f in all_folders if f.lower() == "inbox"][0])
 
-
     skip_keywords = ["sent", "draft", "trash", "deleted", "archive"]
     filtered = [f for f in preferred if not any(k in f.lower() for k in skip_keywords)]
 
@@ -270,7 +267,6 @@ def fetch_messages_paranoid(mailbox: MailBox, folders: list, earliest_date: date
     for folder in folders:
         try:
             mailbox.folder.set(folder)
-            print(f"Scanning folder: {folder}")
             cushion_date = earliest_date - datetime.timedelta(days=1)
             try:
 
@@ -281,7 +277,7 @@ def fetch_messages_paranoid(mailbox: MailBox, folders: list, earliest_date: date
                 for msg in mailbox.fetch(AND(all=True), charset="UTF-8", reverse=True):
                     yield folder, msg
         except Exception as e:
-            print(f"Warning: Could not open folder '{folder}': {e}")
+            print("Operation failed or could not be completed; sensitive details omitted.")
 
 
 
@@ -315,21 +311,17 @@ def check_for_replies_and_update(spreadsheet_id, imap_config, smtp_config, openr
                 print("No contacts to monitor for replies.")
                 return
 
-            print(f"Monitoring {len(hr_contacts)} contacts for replies...")
-            
             folders_to_scan = ["INBOX", "Junk", "Spam"]
 
             for folder in folders_to_scan:
                 if not hr_contacts: break
                 try:
                     mailbox.folder.set(folder)
-                    print(f"\n--- Scanning folder: {folder} ---")
                     
                     # --- THE CRITICAL CHANGE IS HERE ---
                     # Fetch ALL messages from the folder and filter by date in Python.
                     # This is more reliable than server-side date filtering.
                     for msg in mailbox.fetch(): 
-                        print(f"  [DEBUG] Found message UID: {msg.uid}, From: {msg.from_}, Subject: {msg.subject}")
                         from_email = normalize_addr(msg.from_)
                         if from_email in hr_contacts:
                             contact = hr_contacts[from_email]
@@ -337,7 +329,6 @@ def check_for_replies_and_update(spreadsheet_id, imap_config, smtp_config, openr
                             
                             # The Python-side date check remains
                             if msg_date >= contact['sent_date']:
-                                print(f"  SUCCESS: Reply found from: {from_email} in folder '{folder}'")
                                 
                                 email_body = msg.text or msg.html
                                 email_subject = msg.subject.lower()
@@ -367,16 +358,15 @@ def check_for_replies_and_update(spreadsheet_id, imap_config, smtp_config, openr
                                 del hr_contacts[from_email]
                 
                 except Exception as e:
-                    print(f"  Warning: Could not scan folder '{folder}'. It might not exist. Error: {e}")
+                    print("Operation failed or could not be completed; sensitive details omitted.")
 
     except Exception as e:
-        print(f"FATAL: Could not connect to IMAP server or process replies: {e}")
+        print("Operation failed or could not be completed; sensitive details omitted.")
         return
 
     if updates:
         body = {'valueInputOption': 'RAW', 'data': updates}
         sheets.values().batchUpdate(spreadsheetId=spreadsheet_id, body=body).execute()
-        print(f"\nSuccessfully updated {len(updates)} reply records in the Google Sheet.")
     else:
         print("\nNo new replies found to update across all scanned folders.")
 
@@ -398,7 +388,6 @@ def send_follow_up_emails(spreadsheet_id, smtp_config):
     updates = []
 
     print("\n" + "="*60)
-    print(f"CHECKING FOLLOW-UPS FOR {today.strftime('%Y-%m-%d')}")
     print("="*60)
 
     for idx, row in enumerate(rows, start=2):
@@ -427,15 +416,11 @@ def send_follow_up_emails(spreadsheet_id, smtp_config):
         last_contact_date = safe_parse_sheet_date(last_followup_date_str) or sent_dt
         days_passed = (today - last_contact_date).days
 
-        print(f"Row {idx}: {company} - Last contact: {last_contact_date.strftime('%Y-%m-%d')}, Days: {days_passed}, Follow-ups: {followup_count}")
-
         if days_passed >= 2:
             next_followup_num = followup_count + 1
             followup_subject = f"Re: Opportunity for {profile} at {company}"
             followup_body = generate_followup_body(hr_name, company, profile)
 
-            print(f"  -> SENDING Follow-up #{next_followup_num} to {hr_email}")
-            
             # Note: Assumes send_email is refactored to accept smtp_config
             if send_email(hr_email, followup_subject, followup_body, smtp_config, is_html=False):
                 updates.append({
@@ -449,7 +434,6 @@ def send_follow_up_emails(spreadsheet_id, smtp_config):
     if updates:
         body = {'valueInputOption': 'RAW', 'data': updates}
         sheets.values().batchUpdate(spreadsheetId=spreadsheet_id, body=body).execute()
-        print(f"\nSuccessfully applied {len(updates)} follow-up updates to the Google Sheet.")
     else:
         print("\nNo follow-ups were required to be sent today.") 
         
@@ -459,11 +443,13 @@ def process_ai_reply(body, openrouter_key):
     """
     Analyzes an email body using OpenRouter AI and returns a specific action.
     """
-    your_calendly_link = "https://calendly.com/your-username/15min" # <-- IMPORTANT: CHANGE THIS
+    your_calendly_link = os.environ.get('CALENDLY_LINK', '')
+    if not your_calendly_link:
+        return 'NEUTRAL'
     # your_calendly_link = os.getenv('CALENDLY_LINK')
     
-    your_company_name = "HireZapp"
-    your_name = "Devdeep" # Or whoever the email should be from
+    your_company_name = "ReachFlow"
+    your_name = "ReachFlow Team" # Or whoever the email should be from
 
     prompt = f"""
     You are an intelligent, friendly, and professional sales assistant for a recruitment technology company called "{your_company_name}".
@@ -521,7 +507,7 @@ def process_ai_reply(body, openrouter_key):
             return ai_response
 
     except Exception as e:
-        print(f"Error calling OpenRouter AI: {e}")
+        print("Operation failed or could not be completed; sensitive details omitted.")
         return "NEUTRAL" # Default to neutral on error to be safe
     
             
@@ -537,6 +523,10 @@ def handle_api_request(event):
             raise ValueError("spreadsheet_id is missing from the payload")
         
         secret_name = f"email-campaign/{spreadsheet_id}"
+        # Persist campaign content only, never request-supplied credentials.
+        config_data = {key: config_data[key] for key in
+                       ('spreadsheet_id', 'sheet_name', 'subject', 'html_content', 'run_now')
+                       if key in config_data}
         secret_string = json.dumps(config_data)
 
         try:
@@ -549,12 +539,11 @@ def handle_api_request(event):
         # If requested, run the campaign immediately after saving
         run_now = bool(config_data.get('run_now'))
         if run_now:
-            print(f"run_now requested for {spreadsheet_id}. Executing workflow now...")
             try:
                 run_single_campaign_workflow(config_data)
                 message = message + ' Immediate run executed.'
             except Exception as e:
-                err_msg = f'Immediate run failed: {e}'
+                err_msg = 'Immediate run failed'
                 print(err_msg)
                 return {
                     'statusCode': 500,
@@ -568,8 +557,8 @@ def handle_api_request(event):
             'body': json.dumps({'message': message})
         }
     except Exception as e:
-        print(f"Error saving configuration: {e}")
-        return {'statusCode': 500, 'headers': { 'Access-Control-Allow-Origin': '*' }, 'body': json.dumps({'detail': str(e)})}
+        print("Operation failed or could not be completed; sensitive details omitted.")
+        return {'statusCode': 500, 'headers': { 'Access-Control-Allow-Origin': '*' }, 'body': json.dumps({'detail': 'Unable to save campaign configuration'})}
 
 def handle_scheduled_event(event):
     """
@@ -581,7 +570,6 @@ def handle_scheduled_event(event):
     for page in pages:
         for secret_meta in page.get('SecretList', []):
             secret_name = secret_meta['Name']
-            print(f"\n--- Processing campaign: {secret_name} ---")
             response = SECRETS_CLIENT.get_secret_value(SecretId=secret_name)
             campaign_config = json.loads(response['SecretString'])
             run_single_campaign_workflow(campaign_config) # Call the workflow
@@ -591,11 +579,9 @@ def handle_scheduled_event(event):
 
 def send_initial_emails(spreadsheet_id, subject, html_content, smtp_config, sheet_name='Sheet1'):
     """Sends the initial outreach email to new leads in the sheet."""
-    print(f"Getting Google Sheets service for spreadsheet: {spreadsheet_id}")
     sheets = get_sheets_service()
     result = sheets.values().get(spreadsheetId=spreadsheet_id, range=f'{sheet_name}!A2:K').execute()
     rows = result.get('values', [])
-    print(f"Found {len(rows)} rows in the sheet")
     
     if not rows:
         print("No leads found in the sheet to send initial emails.")
@@ -611,11 +597,8 @@ def send_initial_emails(spreadsheet_id, subject, html_content, smtp_config, shee
     for idx, row in enumerate(rows, start=2):
         row += [''] * (11 - len(row))
         company, hr_name, hr_email, profile, email_sent, _, _, _, _, _, _ = row
-        
-        print(f"Row {idx}: Company={company}, HR={hr_name}, Email={hr_email}, Profile={profile}, Sent={email_sent}")
 
         if email_sent.strip().upper() != 'Y' and hr_email.strip():
-            print(f"  - Preparing email for {hr_email} at {company}...")
             
             # Personalize the HTML content
             personalized_html = html_content.replace("{{COMPANY_NAME}}", company or "your company")
@@ -623,24 +606,16 @@ def send_initial_emails(spreadsheet_id, subject, html_content, smtp_config, shee
             personalized_html = personalized_html.replace("{{PROFILE}}", profile or "the role")
             
             final_html = transform(personalized_html) # Inline CSS styles
-            print(f"  - Sending email with subject: {subject}")
 
             if send_email(hr_email, subject, final_html, smtp_config, is_html=True):
                 updates.append({'range': f'{sheet_name}!E{idx}:F{idx}', 'values': [['Y', now_str]]})
-                print(f"    -> Email sent successfully to {hr_email}")
                 time.sleep(1) # Rate limit
             else:
-                print(f"    -> FAILED to send email to {hr_email}")
-        else:
-            if email_sent.strip().upper() == 'Y':
-                print(f"  - Skipping {hr_email} (already sent)")
-            elif not hr_email.strip():
-                print(f"  - Skipping row {idx} (no email address)")
+                print("Operation failed or could not be completed; sensitive details omitted.")
 
     if updates:
         body = {'valueInputOption': 'RAW', 'data': updates}
         sheets.values().batchUpdate(spreadsheetId=spreadsheet_id, body=body).execute()
-        print(f"\nSuccessfully marked {len(updates)} initial emails as sent in the sheet.")
     else:
         print("\nNo new initial emails were sent.")
 
@@ -658,28 +633,26 @@ def run_single_campaign_workflow(config):
         html_content = config['html_content']
 
         # --- Credential Extraction from Environment Variables (The "Testing" Approach) ---
-        smtp_user = os.getenv('EMAIL_USER')
-        smtp_pass = os.getenv('EMAIL_PASS')
+        smtp_user = os.getenv('SMTP_USER')
+        smtp_pass = os.getenv('SMTP_PASS')
         openrouter_key = os.getenv('OPENROUTER_API_KEY')
 
         # We must manually build the smtp_config and imap_config dicts here
         if not (smtp_user and smtp_pass):
-            raise ValueError("EMAIL_USER and EMAIL_PASS environment variables are not set. Cannot proceed.")
+            raise ValueError("SMTP_USER and SMTP_PASS environment variables are not set. Cannot proceed.")
 
         smtp_config = {
-            'host': 'smtppro.zoho.in', # Hardcoded for Zoho for now
-            'port': 465,
+            'host': os.environ['SMTP_HOST'],
+            'port': int(os.environ['SMTP_PORT']),
             'user': smtp_user,
             'pass': smtp_pass
         }
         imap_config = {
-            'host': 'imappro.zoho.in', # Hardcoded for Zoho for now
+            'host': os.environ.get('IMAP_HOST', 'imappro.zoho.in'),
             'port': 993,
             'user': smtp_user,
             'pass': smtp_pass
         }
-
-        print(f"Starting workflow for Sheet ID: {spreadsheet_id}")
 
         # --- Workflow Steps ---
         # 1. Ensure header is correct
@@ -702,13 +675,8 @@ def run_single_campaign_workflow(config):
         # 5. Update conversation status
         update_conversation_status(spreadsheet_id, sheet_name)
 
-        print(f"Finished workflow for Sheet ID: {spreadsheet_id}")
-    
     except Exception as e:
-        # Adding traceback for better debugging
-        import traceback
-        print(f"FATAL ERROR during workflow for config {config.get('spreadsheet_id')}: {e}")
-        traceback.print_exc()
+        print("Operation failed or could not be completed; sensitive details omitted.")
         
 # --- Main Lambda Handler ---
 

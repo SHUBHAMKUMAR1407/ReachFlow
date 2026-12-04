@@ -1,12 +1,12 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
 Description: >
-  QuickMail Cron Jobs - AWS Lambda function with EventBridge rules
+  ReachFlow Cron Jobs - AWS Lambda function with EventBridge rules
   for checking email replies and sending follow-up emails.
 
 Globals:
   Function:
-    Timeout: 30
+    Timeout: 360
     MemorySize: 128
     Runtime: python3.11
     Architectures:
@@ -17,9 +17,10 @@ Resources:
   CronHandlerFunction:
     Type: AWS::Serverless::Function
     Properties:
+      FunctionName: reachflow-cron-handler
       CodeUri: .
       Handler: cron-handler.lambda_handler
-      Description: Triggers QuickMail cron jobs via Vercel API
+      Description: Triggers ReachFlow cron jobs via Vercel API
       Environment:
         Variables:
           VERCEL_APP_URL: !Ref ParamVercelAppUrl
@@ -38,7 +39,7 @@ Resources:
   CheckRepliesRule:
     Type: AWS::Events::Rule
     Properties:
-      Name: quickmail-check-replies
+      Name: !Sub "${AWS::StackName}-check-replies"
       Description: Check for email replies every 2 minutes
       ScheduleExpression: rate(2 minutes)
       State: ENABLED
@@ -54,7 +55,7 @@ Resources:
   FollowupsRule:
     Type: AWS::Events::Rule
     Properties:
-      Name: quickmail-followups
+      Name: !Sub "${AWS::StackName}-followups"
       Description: Send follow-up emails every 2 minutes (checks for replies that are 2+ minutes old)
       ScheduleExpression: rate(2 minutes)
       State: ENABLED

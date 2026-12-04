@@ -4,10 +4,11 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
+  --color-success: var(--success);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: "Inter", "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Consolas, monospace;
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -119,4 +120,43 @@
   body {
     @apply bg-background text-foreground;
   }
+}
+
+/* ReachFlow workspace */
+:root {
+  --radius: 0.875rem;
+  --background: #F8FAFC;
+  --foreground: #0F172A;
+  --card: #ffffff;
+  --card-foreground: #0F172A;
+  --primary: #4F46E5;
+  --primary-foreground: #ffffff;
+  --secondary: #64748B;
+  --secondary-foreground: #FFFFFF;
+  --muted: #F1F5F9;
+  --muted-foreground: #64748B;
+  --accent: #8B5CF6;
+  --accent-foreground: #FFFFFF;
+  --border: #E2E8F0;
+  --input: #CBD5E1;
+  --ring: #4F46E5;
+  --success: #10B981;
+  --sidebar-primary: #4F46E5;
+  --sidebar-primary-foreground: #FFFFFF;
+}
+body { background-image: radial-gradient(ellipse at 95% 0%, #EDE9FE 0%, transparent 45%); }
+.wizard-workspace { min-width: 0; }
+.wizard-workspace > [data-slot="card"] { box-shadow: 0 12px 48px -24px #0F172A26; }
+.wizard-workspace > [data-slot="card"] > [data-slot="card-header"] { padding-bottom: 1.5rem; border-bottom: 1px solid var(--border); }
+.wizard-workspace [data-slot="card-title"] { line-height: 1.4; letter-spacing: -0.025em; }
+.wizard-workspace [data-slot="card-description"] { line-height: 1.7; }
+.wizard-workspace [data-slot="input"] { min-height: 2.75rem; background: var(--card); }
+.wizard-workspace [data-slot="card-footer"] { gap: 0.75rem; border-top: 1px solid var(--border); padding-top: 1.5rem; flex-wrap: wrap; }
+.wizard-workspace code { overflow-wrap: anywhere; }
+.wizard-workspace [data-slot="button"] { min-height: 2.5rem; }
+@media (max-width: 639px) {
+  .wizard-workspace > [data-slot="card"] > [data-slot] { padding-left: 1rem; padding-right: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }

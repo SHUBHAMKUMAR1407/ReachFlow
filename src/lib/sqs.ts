@@ -2,27 +2,23 @@ import { SQSClient, SendMessageCommand } from '@aws-sdk/client-sqs';
 
 const sqsClient = new SQSClient({
   region: process.env.AWS_SQS_REGION || process.env.AWS_SES_REGION || 'us-east-1',
-  credentials: {
-    accessKeyId: process.env.AWS_ACCESS_KEY_ID!,
-    secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY!,
-  },
+  ...(process.env.AWS_ACCESS_KEY_ID && process.env.AWS_SECRET_ACCESS_KEY
+    ? { credentials: {
+        accessKeyId: process.env.AWS_ACCESS_KEY_ID,
+        secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY,
+        ...(process.env.AWS_SESSION_TOKEN ? { sessionToken: process.env.AWS_SESSION_TOKEN } : {}),
+      } }
+    : {}),
 });
 
 export interface CampaignJob {
   campaignId: string;
   subject: string;
   htmlContent: string;
-  recipients: Array<{ email: string; [key: string]: string }>;
+  recipients: Array<Record<string, string>>;
   trackingSheetId?: string;
   trackingSheetName?: string;
   emailProvider: 'smtp' | 'ses';
-  smtpConfig?: {
-    host: string;
-    port: number;
-    secure: boolean;
-    user: string;
-    pass: string;
-  };
   fromAddress: string;
   masterSpreadsheetId?: string;
   masterSheetName?: string;
@@ -38,7 +34,19 @@ export async function enqueueCampaignJob(job: CampaignJob): Promise<{ success: b
   try {
     const command = new SendMessageCommand({
       QueueUrl: queueUrl,
-      MessageBody: JSON.stringify(job),
+      // Explicit fields prevent legacy callers from serializing SMTP credentials.
+      MessageBody: JSON.stringify({
+        campaignId: job.campaignId,
+        subject: job.subject,
+        htmlContent: job.htmlContent,
+        recipients: job.recipients,
+        trackingSheetId: job.trackingSheetId,
+        trackingSheetName: job.trackingSheetName,
+        emailProvider: job.emailProvider,
+        fromAddress: job.fromAddress,
+        masterSpreadsheetId: job.masterSpreadsheetId,
+        masterSheetName: job.masterSheetName,
+      }),
       MessageAttributes: {
         campaignId: {
           DataType: 'String',
@@ -53,8 +61,8 @@ export async function enqueueCampaignJob(job: CampaignJob): Promise<{ success: b
 
     await sqsClient.send(command);
     return { success: true };
-  } catch (error: any) {
-    console.error('Error enqueuing campaign job:', error);
-    return { success: false, error: error.message };
+  } catch {
+    console.error('Unable to enqueue campaign job');
+    return { success: false, error: 'Queue submission failed' };
   }
 }

@@ -1,219 +1,68 @@
-# Cron Setup Examples
+﻿# ReachFlow cron setup examples
 
-Quick examples for setting up free cron jobs with different services.
+These are examples, not enabled schedules. `vercel.json` has `crons: []`. Both endpoints mutate Sheets; scheduled follow-ups send mail, including after recorded replies. Read [AI behavior](../AI_FOLLOWUP_GUIDE.md) first.
 
-## 1. cron-job.org Setup
+## HTTP contract
 
-### Job 1: Check Replies (Every 2 minutes)
+Use GET `/api/cron/check-replies` or `/api/cron/followups` over HTTPS with `Authorization: Bearer <CRON_SECRET_TOKEN>`. POST is also supported for explicit JSON settings. Missing server secrets fail closed. Basic credentials do not replace the cron bearer secret.
 
-**Settings:**
-- **Title**: QuickMail - Check Replies
-- **URL**: `https://your-app.vercel.app/api/cron/check-replies?token=YOUR_SECRET_TOKEN`
-- **Schedule**: `*/2 * * * *` (every 2 minutes)
-- **Method**: GET
-- **Timeout**: 60 seconds
+Both routes are bearer-only. Query-token authentication has been removed; do not place secrets in URLs or logs.
 
-### Job 2: Send Follow-ups (Every 6 hours)
+For an operator-authorized live run only:
 
-**Settings:**
-- **Title**: QuickMail - Follow-ups
-- **URL**: `https://your-app.vercel.app/api/cron/followups?token=YOUR_SECRET_TOKEN`
-- **Schedule**: `0 */6 * * *` (every 6 hours at minute 0)
-- **Method**: GET
-- **Timeout**: 300 seconds
+```sh
+curl --fail-with-body --silent --show-error \
+  -H "Authorization: Bearer ${CRON_SECRET_TOKEN}" \
+  "${REACHFLOW_BASE_URL}/api/cron/check-replies"
 
----
-
-## 2. GitHub Actions Setup
-
-See `.github/workflows/cron-jobs.yml` in the repository.
-
-**Required Secrets:**
-- `CRON_SECRET_TOKEN` - Your secret token
-- `VERCEL_APP_URL` - Your Vercel app URL (e.g., `your-app.vercel.app`)
-
-**Note**: GitHub Actions minimum interval is 5 minutes, so reply checking will run every 5 minutes instead of 2.
-
----
-
-## 3. EasyCron Setup
-
-Same as cron-job.org, but with additional features:
-
-**Job 1: Check Replies**
-- URL: `https://your-app.vercel.app/api/cron/check-replies?token=YOUR_SECRET_TOKEN`
-- Schedule: `*/2 * * * *`
-- Method: GET
-- **Enable**: Email notifications on failure
-
-**Job 2: Send Follow-ups**
-- URL: `https://your-app.vercel.app/api/cron/followups?token=YOUR_SECRET_TOKEN`
-- Schedule: `0 */6 * * *`
-- Method: GET
-- **Enable**: Email notifications on failure
-
----
-
-## 4. AWS EventBridge + Lambda ⭐ (Recommended)
-
-**See complete setup guide**: [`../aws-lambda/README.md`](../aws-lambda/README.md)
-
-### Quick Setup:
-
-1. **Use the Lambda function code** in `aws-lambda/cron-handler.js`
-2. **Deploy using AWS Console** or `aws-lambda/deploy.sh` script
-3. **Set environment variables**:
-   - `VERCEL_APP_URL=your-app.vercel.app`
-   - `CRON_SECRET_TOKEN=your-token`
-
-### EventBridge Rules:
-
-**Rule 1: Check Replies (Every 2 minutes)**
-- Schedule: `rate(2 minutes)`
-- Target: Lambda function (`quickmail-cron-handler`)
-- Input: `{"endpoint": "check-replies"}`
-
-**Rule 2: Follow-ups (Every 6 hours)**
-- Schedule: `cron(0 */6 * * ? *)`
-- Target: Lambda function (`quickmail-cron-handler`)
-- Input: `{"endpoint": "followups"}`
-
-### Using AWS CLI:
-
-```bash
-# Create function (first time only)
-cd aws-lambda
-zip function.zip cron-handler.js package.json
-aws lambda create-function \
-  --function-name quickmail-cron-handler \
-  --runtime nodejs20.x \
-  --role arn:aws:iam::ACCOUNT_ID:role/lambda-execution-role \
-  --handler cron-handler.handler \
-  --zip-file fileb://function.zip \
-  --timeout 30 \
-  --memory-size 128
-
-# Set environment variables
-aws lambda update-function-configuration \
-  --function-name quickmail-cron-handler \
-  --environment Variables="{VERCEL_APP_URL=your-app.vercel.app,CRON_SECRET_TOKEN=your-token}"
-
-# Create EventBridge rules
-aws events put-rule \
-  --name quickmail-check-replies \
-  --schedule-expression "rate(2 minutes)"
-
-aws events put-targets \
-  --rule quickmail-check-replies \
-  --targets "Id=1,Arn=arn:aws:lambda:REGION:ACCOUNT_ID:function:quickmail-cron-handler,Input='{\"endpoint\":\"check-replies\"}'"
+curl --fail-with-body --silent --show-error \
+  -H "Authorization: Bearer ${CRON_SECRET_TOKEN}" \
+  "${REACHFLOW_BASE_URL}/api/cron/followups"
 ```
 
-**Full guide**: See [`../aws-lambda/README.md`](../aws-lambda/README.md) for complete instructions
+Set REACHFLOW_BASE_URL to a canonical HTTPS origin such as `https://reachflow.example.com`, without trailing slash. Supply the token from a secret store; avoid shell tracing and secret output.
 
----
+## Generic scheduler
 
-## 5. Google Cloud Scheduler
+Configure two GET jobs with the bearer header. Illustrative UTC expressions: `*/5 * * * *` for reply scans and `0 */6 * * *` for follow-ups. Choose intervals/timeouts appropriate for your provider and workload; no free-tier, pricing or timing guarantee is implied. Avoid overlapping invocations and inspect per-campaign errors beyond HTTP status.
 
-### Job 1: Check Replies
+## GitHub Actions example
 
-```bash
-gcloud scheduler jobs create http quickmail-check-replies \
-  --schedule="*/2 * * * *" \
-  --uri="https://your-app.vercel.app/api/cron/check-replies?token=YOUR_SECRET_TOKEN" \
-  --http-method=GET \
-  --time-zone="UTC"
+Store REACHFLOW_BASE_URL and CRON_SECRET_TOKEN as secrets:
+
+```yaml
+name: ReachFlow reply checks
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: reachflow-reply-checks
+  cancel-in-progress: false
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Invoke reply checker
+        env:
+          REACHFLOW_BASE_URL: ${{ secrets.REACHFLOW_BASE_URL }}
+          CRON_SECRET_TOKEN: ${{ secrets.CRON_SECRET_TOKEN }}
+        run: |
+          curl --fail-with-body --silent --show-error \
+            -H "Authorization: Bearer ${CRON_SECRET_TOKEN}" \
+            "${REACHFLOW_BASE_URL}/api/cron/check-replies"
 ```
 
-### Job 2: Follow-ups
+For follow-ups, change the schedule, concurrency group and endpoint. The separately maintained `.github/workflows/cron-jobs.yml` may use different secret names; inspect it before enabling. Do not prepend a second scheme to an origin already containing https://.
 
-```bash
-gcloud scheduler jobs create http quickmail-followups \
-  --schedule="0 */6 * * *" \
-  --uri="https://your-app.vercel.app/api/cron/followups?token=YOUR_SECRET_TOKEN" \
-  --http-method=GET \
-  --time-zone="UTC"
-```
+## AWS bridge and Vercel
 
----
+Use the actual Python bridge `aws-lambda/cron-handler.py` and [AWS documentation](../aws-lambda/README.md). Historical examples referencing cron-handler.js do not match this tree. Illustrative EventBridge inputs are `{"endpoint":"check-replies"}` and `{"endpoint":"followups"}`. Ensure the bridge sends the bearer header and uses resources owned by your deployment.
 
-## 6. UptimeRobot Setup
+For native Vercel cron, verify the platform supplies the exact bearer value expected by CRON_SECRET_TOKEN. A scheduled URL alone does not establish authentication. Check current hosting limits for the intended account before enabling.
 
-**Note**: UptimeRobot has 5-minute minimum, so reply checking will be slower.
+## Validation and shutdown
 
-### Monitor 1: Check Replies
-- Type: HTTP(s)
-- URL: `https://your-app.vercel.app/api/cron/check-replies?token=YOUR_SECRET_TOKEN`
-- Interval: 5 minutes
-- Method: GET
-
-### Monitor 2: Follow-ups
-- Type: HTTP(s)
-- URL: `https://your-app.vercel.app/api/cron/followups?token=YOUR_SECRET_TOKEN`
-- Interval: 6 hours
-- Method: GET
-
----
-
-## Testing Your Setup
-
-### Test with curl:
-
-```bash
-# Test reply check
-curl "https://your-app.vercel.app/api/cron/check-replies?token=YOUR_SECRET_TOKEN"
-
-# Test follow-ups
-curl "https://your-app.vercel.app/api/cron/followups?token=YOUR_SECRET_TOKEN"
-```
-
-### Expected Response:
-
-```json
-{
-  "success": true,
-  "message": "Checked 5 emails, found 1 reply, marked 1 as replied",
-  "results": {
-    "checked": 5,
-    "found": 1,
-    "marked": 1,
-    "errors": []
-  }
-}
-```
-
----
-
-## Security Checklist
-
-- [ ] Generated strong `CRON_SECRET_TOKEN` (32+ characters)
-- [ ] Added token to Vercel environment variables
-- [ ] Using HTTPS URLs only
-- [ ] Token is in query parameter (for GET) or Authorization header (for POST)
-- [ ] Not sharing token publicly
-- [ ] Monitoring cron job execution logs
-
----
-
-## Troubleshooting
-
-### 401 Unauthorized
-- Check `CRON_SECRET_TOKEN` is set in Vercel
-- Verify token in URL matches Vercel env var
-- Check for extra spaces or encoding issues
-
-### 500 Internal Server Error
-- Check Vercel function logs
-- Verify environment variables are set
-- Check Google Sheets API credentials
-- Verify IMAP credentials (for reply check)
-
-### Job Not Running
-- Verify cron schedule syntax
-- Check service-specific logs
-- Test endpoint manually with curl
-- Verify service account permissions
-
----
-
-For more details, see [FREE_CRON_ALTERNATIVES.md](../FREE_CRON_ALTERNATIVES.md)
+Use fixtures or a controlled environment to test rejection of missing/incorrect bearer tokens. A valid invocation is a live operation, not a harmless health probe. Track duration, counts and errors without logging secrets or reply text. Disable all schedules to pause automation, then review workers and queued work separately; code rollback cannot recall sent mail.
 

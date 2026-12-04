@@ -1,15 +1,15 @@
+import { normalizeSpreadsheetId } from '@/lib/input-validation';
 // Google Sheets API client utility for tracking email events
 // Requires googleapis package and service account JSON
 
-import { google } from 'googleapis';
+import { google, sheets_v4 } from 'googleapis';
 import { JWT } from 'google-auth-library';
 
 // Service account credentials (loaded from env or file)
-const SERVICE_ACCOUNT_FILE = process.env.GOOGLE_SERVICE_ACCOUNT_FILE || '';
 const SERVICE_ACCOUNT_EMAIL = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL || '';
 const SERVICE_ACCOUNT_PRIVATE_KEY = process.env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY?.replace(/\\n/g, '\n') || '';
 
-let sheetsClient: any = null;
+let sheetsClient: sheets_v4.Sheets | null = null;
 
 /**
  * Initialize Google Sheets API client with service account auth
@@ -42,8 +42,8 @@ export async function findRowByEmailId(
   try {
     const sheets = getSheetsClient();
     const response = await sheets.spreadsheets.values.get({
-      spreadsheetId,
-      range: `${sheetName}!A:Z`, // Read all columns
+      spreadsheetId: normalizeSpreadsheetId(spreadsheetId),
+      range: `${"'" + sheetName.replace(/'/g, "''") + "'"}!A:Z`, // Read all columns
     });
 
     const rows = response.data.values || [];
@@ -65,8 +65,8 @@ export async function findRowByEmailId(
     }
 
     return null;
-  } catch (error) {
-    console.error('[Sheets] Error finding row:', error);
+  } catch {
+    console.error('[Sheets] Error finding row:');
     return null;
   }
 }
@@ -89,8 +89,8 @@ export async function updateRowByEmailId(
     
     // Get headers to map column names to indices
     const headerResponse = await sheets.spreadsheets.values.get({
-      spreadsheetId,
-      range: `${sheetName}!1:1`,
+      spreadsheetId: normalizeSpreadsheetId(spreadsheetId),
+      range: `${"'" + sheetName.replace(/'/g, "''") + "'"}!1:1`,
     });
     const headers = headerResponse.data.values?.[0] || [];
     
@@ -102,7 +102,7 @@ export async function updateRowByEmailId(
     }
 
     // Build batch update requests
-    const batchData: any[] = [];
+    const batchData: sheets_v4.Schema$ValueRange[] = [];
     
     for (const [columnName, value] of Object.entries(updates)) {
       const colIndex = headers.findIndex((h: string) => h.toLowerCase() === columnName.toLowerCase());
@@ -113,7 +113,7 @@ export async function updateRowByEmailId(
       
       const colLetter = String.fromCharCode(65 + colIndex); // A, B, C...
       batchData.push({
-        range: `${sheetName}!${colLetter}${rowIndex}`,
+        range: `${"'" + sheetName.replace(/'/g, "''") + "'"}!${colLetter}${rowIndex}`,
         values: [[value]],
       });
     }
@@ -124,7 +124,7 @@ export async function updateRowByEmailId(
     }
 
     await sheets.spreadsheets.values.batchUpdate({
-      spreadsheetId,
+      spreadsheetId: normalizeSpreadsheetId(spreadsheetId),
       requestBody: {
         valueInputOption: 'RAW',
         data: batchData,
@@ -133,8 +133,8 @@ export async function updateRowByEmailId(
 
     console.log(`[Sheets] Updated row ${rowIndex} for emailId ${emailId}`);
     return true;
-  } catch (error) {
-    console.error('[Sheets] Error updating row:', error);
+  } catch {
+    console.error('[Sheets] Error updating row:');
     return false;
   }
 }
@@ -153,8 +153,8 @@ export async function appendRow(
   try {
     const sheets = getSheetsClient();
     await sheets.spreadsheets.values.append({
-      spreadsheetId,
-      range: `${sheetName}!A:Z`,
+      spreadsheetId: normalizeSpreadsheetId(spreadsheetId),
+      range: `${"'" + sheetName.replace(/'/g, "''") + "'"}!A:Z`,
       valueInputOption: 'RAW',
       requestBody: {
         values: [rowData],
@@ -162,8 +162,8 @@ export async function appendRow(
     });
     console.log('[Sheets] Appended new row');
     return true;
-  } catch (error) {
-    console.error('[Sheets] Error appending row:', error);
+  } catch {
+    console.error('[Sheets] Error appending row:');
     return false;
   }
 }

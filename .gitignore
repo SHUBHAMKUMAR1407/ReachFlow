@@ -55,6 +55,14 @@ secrets.json
 *.db
 *.sqlite
 *.sqlite3
+private-data/
+customer-data/
+campaign-exports/
+*.eml
+*.mbox
+__pycache__/
+*.pyc
+.pytest_cache/
 
 # Logs
 *.log

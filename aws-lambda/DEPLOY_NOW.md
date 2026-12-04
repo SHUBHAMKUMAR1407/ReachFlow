@@ -1,98 +1,17 @@
-# Deploy Now - Quick Instructions
+# ReachFlow AWS cron operations
 
-## Prerequisites
+The SAM template provisions the Python cron handler and two EventBridge rules at two-minute intervals. The cron function has the requested fixed name; rule names derive from the stack and outputs expose resource identifiers. Existing stacks are not renamed automatically. Name changes can replace resources: review a change set and drain old queues during a separately authorized migration.
 
-✅ SAM CLI is installed  
-✅ AWS credentials are configured  
-✅ Build completed successfully  
+Configure VERCEL_APP_URL and CRON_SECRET_TOKEN in the server environment. The token must match the application cron token. Never commit parameter overrides, credentials or application-specific domains. Rotate the previously committed cron token in both environments; deleting it from these files does not revoke it or remove history.
 
-## Required Information
+For a future authorized deployment, run sam build from this directory, then ./deploy-sam.sh with VERCEL_APP_URL and CRON_SECRET_TOKEN supplied through a protected environment. The helper requests change-set review. Do not save secret overrides to samconfig.toml or shell history. No deployment is part of this change.
 
-Before deploying, you need:
+Use sam logs -n CronHandlerFunction --stack-name reachflow-stack for logs. Discover function names through CronHandlerFunctionName rather than copying account ARNs. Use a deployment role scoped to the stack's CloudFormation, Lambda, EventBridge, IAM pass-role and artifact bucket operations; do not grant AdministratorAccess as a troubleshooting shortcut.
 
-1. **Vercel App URL**: Your Vercel app domain (without https://)
-   - Example: `your-app.vercel.app`
-   - Find it in Vercel Dashboard → Your Project → Settings → Domains
+The manual GitHub workflow uses repository secrets and has no scheduled trigger. Keep a single scheduler enabled. See ../email-campaign/README.md for SQS SMTP environment configuration, suppression and SES/SNS delivery events.
 
-2. **CRON_SECRET_TOKEN**: The secret token you set in Vercel environment variables
-   - This should match `CRON_SECRET_TOKEN` in your Vercel project
-   - Generate one if you don't have it: `openssl rand -hex 32`
+The cron template uses reachflow-stack. The independently managed worker template uses reachflow-campaign-stack: deploying two complete templates to the same stack would reconcile away resources owned by the other template. Keeping separate stacks preserves the existing architecture. Do not deploy one template over the other.
 
-## Deploy Command
+The requested physical names are reachflow-cron-handler, reachflow-campaign-queue and reachflow-campaign-dlq. These names are fixed per account/region; use a different account/region for another installation, or explicitly change the names before provisioning. Queue URLs and ARNs still come from stack outputs/references. The worker defaults to the existing SES configuration set reachflow-email-config; provision that set and its SNS event destinations separately, as before. This template does not create or rename the existing SES configuration set.
 
-Run this command with your values:
-
-```bash
-cd aws-lambda
-
-sam deploy \
-  --stack-name quickmail-cron-jobs \
-  --capabilities CAPABILITY_IAM \
-  --region us-east-1 \
-  --parameter-overrides \
-    ParamVercelAppUrl="YOUR_VERCEL_APP_URL" \
-    ParamCronSecretToken="YOUR_SECRET_TOKEN" \
-  --confirm-changeset
-```
-
-**Replace:**
-- `YOUR_VERCEL_APP_URL` with your actual Vercel app URL (e.g., `my-app.vercel.app`)
-- `YOUR_SECRET_TOKEN` with your actual CRON_SECRET_TOKEN
-
-## Example
-
-```bash
-sam deploy \
-  --stack-name quickmail-cron-jobs \
-  --capabilities CAPABILITY_IAM \
-  --region us-east-1 \
-  --parameter-overrides \
-    ParamVercelAppUrl="smtp-mail-sigma.vercel.app" \
-    ParamCronSecretToken="abc123def456..." \
-  --confirm-changeset
-```
-
-## Alternative: Use Environment Variables
-
-```bash
-export VERCEL_APP_URL="your-app.vercel.app"
-export CRON_SECRET_TOKEN="your-secret-token"
-
-sam deploy \
-  --stack-name quickmail-cron-jobs \
-  --capabilities CAPABILITY_IAM \
-  --parameter-overrides \
-    ParamVercelAppUrl="$VERCEL_APP_URL" \
-    ParamCronSecretToken="$CRON_SECRET_TOKEN" \
-  --confirm-changeset
-```
-
-## After Deployment
-
-1. **Verify deployment:**
-   ```bash
-   aws cloudformation describe-stacks \
-     --stack-name quickmail-cron-jobs \
-     --query 'Stacks[0].StackStatus'
-   ```
-
-2. **Test Lambda:**
-   ```bash
-   aws lambda invoke \
-     --function-name quickmail-cron-jobs-CronHandlerFunction-XXXXX \
-     --payload '{"endpoint":"check-replies"}' \
-     response.json
-   ```
-
-3. **View logs:**
-   ```bash
-   sam logs -n CronHandlerFunction --stack-name quickmail-cron-jobs --tail
-   ```
-
-## Troubleshooting
-
-If deployment fails:
-- Check AWS credentials: `aws sts get-caller-identity`
-- Verify region is correct
-- Ensure IAM user has CloudFormation, Lambda, EventBridge permissions
-
+Cron authentication is bearer-only: both the Lambda caller and manual GitHub workflow send Authorization: Bearer <CRON_SECRET_TOKEN>. The secret is never appended to a URL. Follow-up API processing can take 300 seconds; HTTP clients allow 330 seconds and the cron Lambda allows 360 seconds. The two-minute schedules can overlap while a previous run is still active; coordinate application locking or schedule changes separately.

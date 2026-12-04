@@ -23,7 +23,7 @@ export function ResizeHandle({ elementId, position }: ResizeHandleProps) {
       width: '10px',
       height: '10px',
       backgroundColor: 'white',
-      border: '1px solid #3b82f6',
+      border: '1px solid #4F46E5',
       borderRadius: '2px',
       zIndex: 101, // Above the element
     };

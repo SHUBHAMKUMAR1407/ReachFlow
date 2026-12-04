@@ -3,7 +3,7 @@
 
 set -e
 
-echo "🚀 Deploying QuickMail Lambda Function"
+echo "🚀 Deploying ReachFlow Lambda Function"
 echo "======================================"
 echo ""
 
@@ -15,7 +15,7 @@ if ! command -v aws &> /dev/null; then
 fi
 
 # Check if function name is provided
-FUNCTION_NAME=${1:-quickmail-cron-handler}
+FUNCTION_NAME=${1:-reachflow-cron-handler}
 REGION=${2:-us-east-1}
 
 echo "Function name: $FUNCTION_NAME"
@@ -55,7 +55,7 @@ else
     echo "     --role arn:aws:iam::YOUR_ACCOUNT_ID:role/lambda-execution-role \\"
     echo "     --handler cron-handler.lambda_handler \\"
     echo "     --zip-file fileb://function.zip \\"
-    echo "     --timeout 30 \\"
+    echo "     --timeout 360 \\"
     echo "     --memory-size 128 \\"
     echo "     --region $REGION"
     echo ""

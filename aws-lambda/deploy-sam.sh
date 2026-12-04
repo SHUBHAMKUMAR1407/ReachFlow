@@ -3,7 +3,7 @@
 
 set -e
 
-echo "🚀 Deploying QuickMail Cron Jobs with SAM CLI"
+echo "🚀 Deploying ReachFlow Cron Jobs with SAM CLI"
 echo "=============================================="
 echo ""
 
@@ -43,7 +43,6 @@ VERCEL_APP_URL=$(echo "$VERCEL_APP_URL" | sed 's|https://||' | sed 's|http://||'
 echo ""
 echo "Configuration:"
 echo "  Vercel App URL: $VERCEL_APP_URL"
-echo "  CRON Secret Token: ${CRON_SECRET_TOKEN:0:10}..."
 echo ""
 
 # Build
@@ -61,7 +60,7 @@ echo ""
 # Deploy
 echo "🚀 Deploying to AWS..."
 sam deploy \
-  --stack-name quickmail-cron-jobs \
+  --stack-name reachflow-stack \
   --parameter-overrides \
     ParamVercelAppUrl="$VERCEL_APP_URL" \
     ParamCronSecretToken="$CRON_SECRET_TOKEN" \
@@ -78,7 +77,7 @@ if [ $? -eq 0 ]; then
     echo "   3. Test with: aws lambda invoke --function-name <function-name> --payload '{\"endpoint\":\"check-replies\"}' response.json"
     echo ""
     echo "📊 View logs:"
-    echo "   sam logs -n CronHandlerFunction --stack-name quickmail-cron-jobs --tail"
+    echo "   sam logs -n CronHandlerFunction --stack-name reachflow-stack --tail"
 else
     echo ""
     echo "❌ Deployment failed"

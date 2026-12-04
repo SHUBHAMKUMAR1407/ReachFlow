@@ -1,7 +1,9 @@
+import { errorDetails } from '@/lib/errors';
+import { normalizeSpreadsheetId } from '@/lib/input-validation';
 // lib/sheets.ts
 // Utility functions for Google Sheets tracking updates
 
-import { google } from 'googleapis';
+import { google, sheets_v4 } from 'googleapis';
 import fs from 'node:fs';
 export type SheetRecipient = Record<string, string>;
 
@@ -44,7 +46,7 @@ export function getSheetsClient() {
       if (fs.existsSync(fromFile)) {
         raw = fs.readFileSync(fromFile, 'utf8');
       }
-    } catch (error) {
+    } catch {
       // File system not available (e.g., on Vercel), continue to other methods
       console.warn('[Sheets] File system access not available, trying other credential methods');
     }
@@ -70,12 +72,6 @@ export function getSheetsClient() {
     scopes: ['https://www.googleapis.com/auth/spreadsheets']
   });
   
-  // Store service account email for error messages
-  const serviceAccountEmail = credentials.client_email;
-  if (serviceAccountEmail) {
-    (auth as any).serviceAccountEmail = serviceAccountEmail;
-  }
-  
   return google.sheets({ version: 'v4', auth });
 }
 
@@ -85,13 +81,13 @@ export function getSheetsClient() {
 export async function getSpreadsheetTitles(spreadsheetId: string): Promise<string[]> {
   const sheets = getSheetsClient();
   try {
-    const meta = await sheets.spreadsheets.get({ spreadsheetId });
+    const meta = await sheets.spreadsheets.get({ spreadsheetId: normalizeSpreadsheetId(spreadsheetId) });
     const titles = (meta.data.sheets || [])
       .map((s) => s.properties?.title)
       .filter((t): t is string => !!t);
     return titles;
-  } catch (error: any) {
-    if (error?.code === 403 || error?.status === 403) {
+  } catch (error: unknown) {
+    if (errorDetails(error).code === 403 || errorDetails(error).status === 403) {
       // Try to get service account email for helpful error message
       let serviceAccountEmail = 'your-service-account@project.iam.gserviceaccount.com';
       try {
@@ -145,7 +141,7 @@ export async function getRecipientsFromSheet(
     ? preferredSheetName
     : titles[0];
   const resp = await sheets.spreadsheets.values.get({
-    spreadsheetId,
+    spreadsheetId: normalizeSpreadsheetId(spreadsheetId),
     range: toA1AllCols(sheetNameUsed),
   });
   const rows = resp.data.values || [];
@@ -169,7 +165,7 @@ export async function getRecipientsFromSheet(
   
   // Map rows to recipients, filtering out empty rows
   const recipients: SheetRecipient[] = rows.slice(1)
-    .map((row: any[]) => {
+    .map((row: unknown[]) => {
       const obj: SheetRecipient = {};
       headers.forEach((h, i) => { 
         // Normalize values - convert to string and trim whitespace
@@ -227,7 +223,7 @@ export async function updateMasterSpreadsheetStatus(
     
     // Read headers to find column indices
     const headerResp = await sheets.spreadsheets.values.get({
-      spreadsheetId: masterSpreadsheetId,
+      spreadsheetId: normalizeSpreadsheetId(masterSpreadsheetId),
       range: `${escapedSheetName}!1:1`,
     });
     const headers = headerResp.data.values?.[0] || [];
@@ -242,7 +238,7 @@ export async function updateMasterSpreadsheetStatus(
       : findColumnIndex('last processed');
     const errorCol = findColumnIndex('error');
     
-    const data: any[] = [];
+    const data: sheets_v4.Schema$ValueRange[] = [];
     
     if (updates.lastProcessed !== undefined && lastProcessedCol >= 0) {
       // Convert column index to letter (A=0, B=1, AA=26, etc.)
@@ -264,7 +260,7 @@ export async function updateMasterSpreadsheetStatus(
     if (data.length === 0) return true;
     
     await sheets.spreadsheets.values.batchUpdate({
-      spreadsheetId: masterSpreadsheetId,
+      spreadsheetId: normalizeSpreadsheetId(masterSpreadsheetId),
       requestBody: {
         valueInputOption: 'RAW',
         data
@@ -273,8 +269,8 @@ export async function updateMasterSpreadsheetStatus(
     
     console.log(`[Master Spreadsheet] Updated status for row ${rowIndex}`);
     return true;
-  } catch (error) {
-    console.error('[Master Spreadsheet] Error updating status:', error);
+  } catch {
+    console.error('[Master Spreadsheet] Error updating status:');
     return false;
   }
 }
@@ -303,7 +299,7 @@ export interface CampaignConfig {
   lastProcessed?: string;
   error?: string;
   rowIndex?: number; // Store row index for updating status
-  [key: string]: any; // Allow additional fields
+  [key: string]: string | boolean | number | undefined; // Allow additional fields
 }
 
 export async function getActiveCampaigns(
@@ -324,7 +320,7 @@ export async function getActiveCampaigns(
   
   console.log(`[Master Spreadsheet] Reading from range: ${range}`);
   const resp = await sheets.spreadsheets.values.get({
-    spreadsheetId: masterSpreadsheetId,
+    spreadsheetId: normalizeSpreadsheetId(masterSpreadsheetId),
     range: range,
     majorDimension: 'ROWS', // Explicitly request rows
   });
@@ -332,13 +328,6 @@ export async function getActiveCampaigns(
   const rows = resp.data.values || [];
   console.log(`[Master Spreadsheet] Found ${rows.length} total rows (including header)`);
   
-  // Log first few rows for debugging
-  if (rows.length > 0) {
-    console.log(`[Master Spreadsheet] Header row: ${JSON.stringify(rows[0])}`);
-    for (let i = 1; i < Math.min(rows.length, 6); i++) {
-      console.log(`[Master Spreadsheet] Row ${i + 1}: ${JSON.stringify(rows[i])}`);
-    }
-  }
   
   if (!rows.length) throw new Error('Master sheet is empty');
   
@@ -419,7 +408,7 @@ export async function getActiveCampaigns(
     }
     
     const campaign: CampaignConfig = {
-      spreadsheetId,
+      spreadsheetId: normalizeSpreadsheetId(spreadsheetId),
       sheetName: sheetNameCol >= 0 && row[sheetNameCol] ? row[sheetNameCol].toString().trim() : undefined,
       active: true,
       campaignName: campaignNameCol >= 0 && row[campaignNameCol] ? row[campaignNameCol].toString().trim() : undefined,
@@ -450,13 +439,7 @@ export async function getActiveCampaigns(
  * Returns row number (1-indexed) or null if not found
  */
 export function escapeSheetName(sheetName: string): string {
-  // If sheet name contains special characters or spaces, wrap in single quotes
-  if (sheetName.includes(' ') || sheetName.includes("'") || sheetName.includes('!')) {
-    // Escape single quotes by doubling them
-    const escaped = sheetName.replace(/'/g, "''");
-    return `'${escaped}'`;
-  }
-  return sheetName;
+  return "'" + sheetName.replace(/'/g, "''") + "'";
 }
 
 export async function findRowByEmailId(
@@ -468,7 +451,7 @@ export async function findRowByEmailId(
     const sheets = getSheetsClient();
     const escapedSheetName = escapeSheetName(sheetName);
     const response = await sheets.spreadsheets.values.get({
-      spreadsheetId,
+      spreadsheetId: normalizeSpreadsheetId(spreadsheetId),
       range: `${escapedSheetName}!E:E`, // emailId column
     });
     
@@ -476,10 +459,10 @@ export async function findRowByEmailId(
     const rowIndex = rows.findIndex(row => row[0] === emailId);
     
     return rowIndex >= 0 ? rowIndex + 1 : null; // Convert to 1-indexed
-  } catch (error: any) {
-    console.error(`[Sheets] Error finding row by emailId=${emailId} in sheet=${sheetName}:`, error?.message || error);
+  } catch (error: unknown) {
+    console.error(`[Sheets] Error finding row by emailId=${emailId} in sheet=${sheetName}:`, errorDetails(error).message || error);
     // Check if it's a 404 error (sheet not found)
-    if (error?.code === 404 || error?.response?.status === 404) {
+    if (errorDetails(error).code === 404 || errorDetails(error).responseStatus === 404) {
       console.error(`[Sheets] Sheet "${sheetName}" not found in spreadsheet ${spreadsheetId}. Check if the sheet name is correct.`);
     }
     return null;
@@ -503,7 +486,7 @@ export async function findRowByEmail(
     console.log(`[Sheets] Searching for email="${normalizedSearchEmail}" in sheet="${sheetName}" (escaped: "${escapedSheetName}")`);
     
     const response = await sheets.spreadsheets.values.get({
-      spreadsheetId,
+      spreadsheetId: normalizeSpreadsheetId(spreadsheetId),
       range: `${escapedSheetName}!A:A`, // email column
     });
     const rows = response.data.values || [];
@@ -538,16 +521,16 @@ export async function findRowByEmail(
     }
     
     return result;
-  } catch (error: any) {
-    console.error(`[Sheets] Error finding row by email=${email} in sheet=${sheetName}:`, error?.message || error);
-    if (error?.code === 404 || error?.response?.status === 404) {
+  } catch (error: unknown) {
+    console.error(`[Sheets] Error finding row by email=${email} in sheet=${sheetName}:`, errorDetails(error).message || error);
+    if (errorDetails(error).code === 404 || errorDetails(error).responseStatus === 404) {
       console.error(`[Sheets] Sheet "${sheetName}" not found in spreadsheet ${spreadsheetId}. Check if the sheet name is correct.`);
       // Try to list available sheets
       try {
         const availableSheets = await getSpreadsheetTitles(spreadsheetId);
         console.error(`[Sheets] Available sheets: ${availableSheets.join(', ')}`);
-      } catch (e) {
-        console.error(`[Sheets] Could not list available sheets:`, e);
+      } catch {
+        console.error(`[Sheets] Could not list available sheets:`);
       }
     }
     return null;
@@ -577,7 +560,7 @@ export async function updateCellByEmailId(
     const range = `${escapedSheetName}!${columnLetter}${rowNum}`;
     
     await sheets.spreadsheets.values.update({
-      spreadsheetId,
+      spreadsheetId: normalizeSpreadsheetId(spreadsheetId),
       range,
       valueInputOption: 'RAW',
       requestBody: {
@@ -587,8 +570,8 @@ export async function updateCellByEmailId(
     
     console.log(`[Sheets] Updated ${column}=${value} for emailId=${emailId} at row ${rowNum}`);
     return true;
-  } catch (error) {
-    console.error('[Sheets] Error updating cell:', error);
+  } catch {
+    console.error('[Sheets] Error updating cell:');
     return false;
   }
 }
@@ -624,7 +607,7 @@ export async function batchUpdateByEmailId(
     });
     
     await sheets.spreadsheets.values.batchUpdate({
-      spreadsheetId,
+      spreadsheetId: normalizeSpreadsheetId(spreadsheetId),
       requestBody: {
         valueInputOption: 'RAW',
         data
@@ -633,8 +616,8 @@ export async function batchUpdateByEmailId(
     
     console.log(`[Sheets] Batch updated ${Object.keys(updates).join(', ')} for emailId=${emailId}`);
     return true;
-  } catch (error) {
-    console.error('[Sheets] Error in batch update:', error);
+  } catch {
+    console.error('[Sheets] Error in batch update:');
     return false;
   }
 }
@@ -659,15 +642,15 @@ export async function setEmailIdByEmail(
     const escapedSheetName = escapeSheetName(sheetName);
     const range = `${escapedSheetName}!${SHEET_COLUMNS.emailId}${rowNum}`; // Column E
     await sheets.spreadsheets.values.update({
-      spreadsheetId,
+      spreadsheetId: normalizeSpreadsheetId(spreadsheetId),
       range,
       valueInputOption: 'RAW',
       requestBody: { values: [[emailId]] },
     });
     console.log(`[Sheets] Set emailId for ${email} at row ${rowNum}`);
     return true;
-  } catch (error) {
-    console.error('[Sheets] Error setting emailId by email:', error);
+  } catch {
+    console.error('[Sheets] Error setting emailId by email:');
     return false;
   }
 }
@@ -747,8 +730,8 @@ export async function markReplied(
     const repliedAtRange = `${escapedSheetName}!${SHEET_COLUMNS.repliedAt}${rowNum}`;
     
     const [repliedResp, repliedAtResp] = await Promise.all([
-      sheets.spreadsheets.values.get({ spreadsheetId, range: repliedRange }),
-      sheets.spreadsheets.values.get({ spreadsheetId, range: repliedAtRange })
+      sheets.spreadsheets.values.get({ spreadsheetId: normalizeSpreadsheetId(spreadsheetId), range: repliedRange }),
+      sheets.spreadsheets.values.get({ spreadsheetId: normalizeSpreadsheetId(spreadsheetId), range: repliedAtRange })
     ]);
     
     const currentReplied = (repliedResp.data.values?.[0]?.[0] || '').toString().trim().toUpperCase();
@@ -785,8 +768,8 @@ export async function markReplied(
     }
     
     return batchUpdateByEmailId(spreadsheetId, emailId, updates, sheetName);
-  } catch (error) {
-    console.error('[Sheets] Error in markReplied:', error);
+  } catch {
+    console.error('[Sheets] Error in markReplied:');
     // Fallback to simple update if check fails
     return batchUpdateByEmailId(spreadsheetId, emailId, {
       replied: true,
@@ -826,7 +809,7 @@ async function ensureCampaignJobsSheet(spreadsheetId: string): Promise<void> {
   if (!titles.includes('CampaignJobs')) {
     // Create the sheet
     await sheets.spreadsheets.batchUpdate({
-      spreadsheetId,
+      spreadsheetId: normalizeSpreadsheetId(spreadsheetId),
       requestBody: {
         requests: [{
           addSheet: {
@@ -840,7 +823,7 @@ async function ensureCampaignJobsSheet(spreadsheetId: string): Promise<void> {
     
     // Add headers
     await sheets.spreadsheets.values.update({
-      spreadsheetId,
+      spreadsheetId: normalizeSpreadsheetId(spreadsheetId),
       range: 'CampaignJobs!A1:I1',
       valueInputOption: 'RAW',
       requestBody: {
@@ -864,7 +847,7 @@ export async function createCampaignJob(
     
     const sheets = getSheetsClient();
     await sheets.spreadsheets.values.append({
-      spreadsheetId,
+      spreadsheetId: normalizeSpreadsheetId(spreadsheetId),
       range: 'CampaignJobs!A:I',
       valueInputOption: 'RAW',
       requestBody: {
@@ -884,8 +867,8 @@ export async function createCampaignJob(
     
     console.log(`[Sheets] Created campaign job: ${campaignId}`);
     return true;
-  } catch (error) {
-    console.error('[Sheets] Error creating campaign job:', error);
+  } catch {
+    console.error('[Sheets] Error creating campaign job:');
     return false;
   }
 }
@@ -897,7 +880,7 @@ async function findCampaignJobRow(spreadsheetId: string, campaignId: string): Pr
   try {
     const sheets = getSheetsClient();
     const response = await sheets.spreadsheets.values.get({
-      spreadsheetId,
+      spreadsheetId: normalizeSpreadsheetId(spreadsheetId),
       range: 'CampaignJobs!A:A',
     });
     
@@ -905,8 +888,8 @@ async function findCampaignJobRow(spreadsheetId: string, campaignId: string): Pr
     const rowIndex = rows.findIndex(row => row[0] === campaignId);
     
     return rowIndex >= 0 ? rowIndex + 1 : null;
-  } catch (error) {
-    console.error('[Sheets] Error finding campaign job:', error);
+  } catch {
+    console.error('[Sheets] Error finding campaign job:');
     return null;
   }
 }
@@ -929,7 +912,7 @@ export async function updateCampaignJobStatus(
     }
     
     const sheets = getSheetsClient();
-    const data: any[] = [];
+    const data: sheets_v4.Schema$ValueRange[] = [];
     
     // Map updates to columns
     if (updates.subject !== undefined) data.push({ range: `CampaignJobs!B${rowNum}`, values: [[updates.subject]] });
@@ -944,7 +927,7 @@ export async function updateCampaignJobStatus(
     if (data.length === 0) return true;
     
     await sheets.spreadsheets.values.batchUpdate({
-      spreadsheetId,
+      spreadsheetId: normalizeSpreadsheetId(spreadsheetId),
       requestBody: {
         valueInputOption: 'RAW',
         data
@@ -953,8 +936,8 @@ export async function updateCampaignJobStatus(
     
     console.log(`[Sheets] Updated campaign job: ${campaignId}`);
     return true;
-  } catch (error) {
-    console.error('[Sheets] Error updating campaign job:', error);
+  } catch {
+    console.error('[Sheets] Error updating campaign job:');
     return false;
   }
 }
@@ -975,7 +958,7 @@ export async function getCampaignJobStatus(
     
     const sheets = getSheetsClient();
     const response = await sheets.spreadsheets.values.get({
-      spreadsheetId,
+      spreadsheetId: normalizeSpreadsheetId(spreadsheetId),
       range: `CampaignJobs!A${rowNum}:I${rowNum}`,
     });
     
@@ -993,8 +976,8 @@ export async function getCampaignJobStatus(
       completedAt: row[7] || undefined,
       error: row[8] || undefined,
     };
-  } catch (error) {
-    console.error('[Sheets] Error getting campaign job status:', error);
+  } catch {
+    console.error('[Sheets] Error getting campaign job status:');
     return null;
   }
 }

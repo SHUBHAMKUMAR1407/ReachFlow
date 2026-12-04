@@ -1,3 +1,6 @@
+import { assertTrackingConfigured, appendTrackingPixel, wrapTrackingLinks } from '@/lib/tracking';
+import { normalizeSpreadsheetId } from '@/lib/input-validation';
+import { isTrue } from '@/lib/input-validation';
 // app/api/cron/followups/route.ts
 // Scheduler endpoint for automated follow-up emails with AI-generated content
 
@@ -31,7 +34,7 @@ function getSheetsClient() {
       if (fs.existsSync(fromFile)) {
         raw = fs.readFileSync(fromFile, 'utf8');
       }
-    } catch (error) {
+    } catch {
       // File system not available (e.g., on Vercel), continue to other methods
       console.warn('[Followups] File system access not available, trying other credential methods');
     }
@@ -48,7 +51,11 @@ function getSheetsClient() {
     throw new Error('Google credentials not configured. Provide GOOGLE_SERVICE_ACCOUNT_KEY_BASE64 or GOOGLE_SERVICE_ACCOUNT_KEY (recommended for Vercel). GOOGLE_SERVICE_ACCOUNT_KEY_FILE only works in local development.');
   }
   
-  const credentials = JSON.parse(raw);
+  const parsedCredentials: unknown = JSON.parse(raw);
+  if (!isRecord(parsedCredentials) || typeof parsedCredentials.client_email !== 'string' || typeof parsedCredentials.private_key !== 'string') {
+    throw new Error('Invalid Google service account credentials');
+  }
+  const credentials = { client_email: parsedCredentials.client_email, private_key: parsedCredentials.private_key };
   if (credentials.private_key && typeof credentials.private_key === 'string') {
     credentials.private_key = credentials.private_key.replace(/\\n/g, '\n');
   }
@@ -78,6 +85,7 @@ interface ColumnIndices {
   bounceReason: number;
   complaint: number;
   suppressed: number;
+  unsubscribed: number;
   followUpCount: number;
   lastFollowUpAt: number;
   status: number;
@@ -97,28 +105,23 @@ async function getTrackingData(spreadsheetId: string, preferredSheetName?: strin
       throw new Error('Spreadsheet has no sheets/tabs');
     }
     
-    console.log(`[Follow-up] Available sheets: ${availableTitles.join(', ')}`);
-    console.log(`[Follow-up] Preferred sheet name: ${preferredSheetName || 'not specified'}`);
     
     const sheetNameUsed = preferredSheetName && availableTitles.includes(preferredSheetName)
       ? preferredSheetName
       : availableTitles[0];
     
-    console.log(`[Follow-up] Using sheet: "${sheetNameUsed}"`);
     
     // Use the exported escapeSheetName function for consistency
     const escapedSheetName = escapeSheetName(sheetNameUsed);
     
-    console.log(`[Follow-up] Escaped sheet name: "${escapedSheetName}"`);
     
     // First, read the header row to find column indices dynamically
     const headerRange = `${escapedSheetName}!A1:Z1`;
     const headerResponse = await sheets.spreadsheets.values.get({
-      spreadsheetId,
+      spreadsheetId: normalizeSpreadsheetId(spreadsheetId),
       range: headerRange,
     });
     const headers = (headerResponse.data.values?.[0] || []).map(h => h?.toString().toLowerCase().trim() || '');
-    console.log(`[Follow-up] Headers found: ${headers.join(', ')}`);
     
     // Find column indices dynamically (case-insensitive)
     const findCol = (names: string[]): number => {
@@ -133,7 +136,7 @@ async function getTrackingData(spreadsheetId: string, preferredSheetName?: strin
     const DEFAULT_INDICES: ColumnIndices = {
       email: 0, firstName: 1, productName: 2, discountCode: 3, emailId: 4,
       delivered: 5, deliveredAt: 6, seen: 7, seenAt: 8, replied: 9, repliedAt: 10,
-      bounced: 11, bounceReason: 12, complaint: 13, suppressed: 14,
+      bounced: 11, bounceReason: 12, complaint: 13, suppressed: 14, unsubscribed: -1,
       followUpCount: 15, lastFollowUpAt: 16, status: 17,
       replyContent: 18, replyMessageId: 19
     };
@@ -154,6 +157,7 @@ async function getTrackingData(spreadsheetId: string, preferredSheetName?: strin
       bounceReason: findCol(['bouncereason', 'bounce reason', 'bounce_reason']),
       complaint: findCol(['complaint']),
       suppressed: findCol(['suppressed']),
+      unsubscribed: findCol(['unsubscribed']),
       followUpCount: findCol(['followupcount', 'follow up count', 'followup_count', 'followups']),
       lastFollowUpAt: findCol(['lastfollowupat', 'last follow up at', 'lastfollowup_at']),
       status: findCol(['status']),
@@ -163,39 +167,24 @@ async function getTrackingData(spreadsheetId: string, preferredSheetName?: strin
     
     // Use fallback indices for columns that weren't found
     for (const key of Object.keys(columnIndices) as Array<keyof ColumnIndices>) {
-      if (columnIndices[key] === -1) {
-        console.warn(`[Follow-up] Column "${key}" not found by header, using default index: ${DEFAULT_INDICES[key]}`);
+      if (columnIndices[key] === -1 && key !== 'unsubscribed') {
         columnIndices[key] = DEFAULT_INDICES[key];
       }
     }
     
-    console.log(`[Follow-up] Column indices (after fallback):`);
-    console.log(`  - email: ${columnIndices.email}, emailId: ${columnIndices.emailId}`);
-    console.log(`  - replied: ${columnIndices.replied}, repliedAt: ${columnIndices.repliedAt}`);
-    console.log(`  - replyContent: ${columnIndices.replyContent}, replyMessageId: ${columnIndices.replyMessageId}`);
     
     // Read all data rows
     const dataRange = `${escapedSheetName}!A2:Z`; // Read all columns
-    console.log(`[Follow-up] Fetching data range: ${dataRange}`);
     
     const response = await sheets.spreadsheets.values.get({
-      spreadsheetId,
+      spreadsheetId: normalizeSpreadsheetId(spreadsheetId),
       range: dataRange,
     });
     
     const rows = response.data.values || [];
-    console.log(`[Follow-up] Loaded ${rows.length} rows from sheet "${sheetNameUsed}"`);
     
     return { rows, sheetNameUsed, columnIndices };
-  } catch (error: any) {
-    console.error(`[Follow-up] Error in getTrackingData:`, error);
-    if (error?.message?.includes('Unable to parse range')) {
-      console.error(`[Follow-up] Range parsing error - check sheet name and special characters`);
-    }
-    if (error?.message?.includes('getaddrinfo ENOTFOUND')) {
-      console.error(`[Follow-up] DNS resolution error - check internet connection or restart server`);
-      console.error(`[Follow-up] This might be a temporary DNS cache issue. Try restarting the server.`);
-    }
+  } catch (error: unknown) {
     throw error;
   }
 }
@@ -216,7 +205,7 @@ async function updateFollowUpSent(
     : sheetName;
   
   await sheets.spreadsheets.values.batchUpdate({
-    spreadsheetId,
+    spreadsheetId: normalizeSpreadsheetId(spreadsheetId),
     requestBody: {
       valueInputOption: 'RAW',
       data: [
@@ -284,15 +273,10 @@ function buildThreadingHeaders(
   subject: string,
   replyMessageId?: string
 ): Record<string, string> {
-  console.log(`[Threading] Building headers:`);
-  console.log(`  - originalEmailId: "${originalEmailId}"`);
-  console.log(`  - followUpNumber: ${followUpNumber}`);
-  console.log(`  - replyMessageId: "${replyMessageId || 'NOT PROVIDED'}"`);
   
   const originalMessageId = formatMessageId(originalEmailId);
   const threadIndex = generateThreadIndex(originalEmailId, followUpNumber);
   
-  console.log(`  - Formatted originalMessageId: "${originalMessageId}"`);
   
   // Thread-Topic is the subject without "Re:" prefix (for Outlook)
   const threadTopic = subject.replace(/^re:\s*/i, '').trim();
@@ -308,9 +292,6 @@ function buildThreadingHeaders(
     // Build References chain: original + reply (for proper threading)
     const references = `${originalMessageId} ${formattedReplyMsgId}`;
     
-    console.log(`  - Using reply Message-ID for threading`);
-    console.log(`  - In-Reply-To: "${formattedReplyMsgId}"`);
-    console.log(`  - References: "${references}"`);
     
     return {
       'In-Reply-To': formattedReplyMsgId,
@@ -320,9 +301,6 @@ function buildThreadingHeaders(
     };
   } else {
     // No reply yet, thread to original email
-    console.log(`  - No reply Message-ID, threading to original`);
-    console.log(`  - In-Reply-To: "${originalMessageId}"`);
-    console.log(`  - References: "${originalMessageId}"`);
     
     return {
       'In-Reply-To': originalMessageId,
@@ -377,9 +355,9 @@ async function generateAIFollowUpEmail(
   }
 
   try {
-    console.log('[Follow-up] Using Gemini model: gemini-2.5-flash');
+    console.log('[Follow-up] Generating email with configured Gemini model');
     const genAI = new GoogleGenerativeAI(geminiApiKey);
-    const model = genAI.getGenerativeModel({ model: 'gemini-2.5-flash' });
+    const model = genAI.getGenerativeModel({ model: process.env.GEMINI_MODEL || 'gemini-2.5-flash' });
 
     const prompt = `
 You are a professional email marketer writing a follow-up email. Generate a personalized, friendly, and engaging follow-up email.
@@ -463,8 +441,8 @@ Example structure:
         <p>Best regards</p>
       `)
     };
-  } catch (error) {
-    console.error('[Follow-up] Gemini AI error:', error);
+  } catch {
+    console.error('[Follow-up] Gemini AI error:');
     // Fallback to default template
     if (recipientData.hasReplied) {
       return {
@@ -499,7 +477,7 @@ async function getCampaignSubject(spreadsheetId: string): Promise<string | null>
   try {
     const sheets = getSheetsClient();
     const response = await sheets.spreadsheets.values.get({
-      spreadsheetId,
+      spreadsheetId: normalizeSpreadsheetId(spreadsheetId),
       range: 'CampaignJobs!A:B',  // campaignId in A, subject in B
     });
 
@@ -513,32 +491,27 @@ async function getCampaignSubject(spreadsheetId: string): Promise<string | null>
     const subject = lastRow[1]; // Column B (index 1)
     
     if (subject && typeof subject === 'string') {
-      console.log(`[Follow-up] Found campaign subject: "${subject}"`);
       return subject;
     }
     
     return null;
-  } catch (error) {
-    console.error('[Follow-up] Error reading campaign subject:', error);
+  } catch {
+    console.error('[Follow-up] Error reading campaign subject:');
     return null;
   }
 }
 
 /**
- * Security: Requires CRON_SECRET_TOKEN in query param (GET) or Authorization header (POST)
+ * Security: Requires Authorization: Bearer CRON_SECRET_TOKEN for GET and POST
  */
 function verifyCronToken(req: NextRequest): boolean {
   const token = process.env.CRON_SECRET_TOKEN;
   if (!token) {
-    console.warn('[Cron] CRON_SECRET_TOKEN not set - allowing request (not recommended for production)');
-    return true; // Allow if no token set (for backward compatibility)
+    console.warn('[Cron] CRON_SECRET_TOKEN is not configured');
+    return false;
   }
   
-  // Check query parameter (for GET requests from external cron services)
-  const queryToken = req.nextUrl.searchParams.get('token');
-  if (queryToken === token) return true;
-  
-  // Check Authorization header (for POST requests)
+// Check Authorization header (for POST requests)
   const authHeader = req.headers.get('authorization');
   if (authHeader === `Bearer ${token}`) return true;
   
@@ -552,40 +525,54 @@ export async function GET(req: NextRequest) {
   }
   
   // Use environment variables for GET requests
-  return handleFollowups(req, {});
+  return handleFollowups({});
 }
 
 export async function POST(req: NextRequest) {
   // Verify token if set
-  if (process.env.CRON_SECRET_TOKEN && !verifyCronToken(req)) {
+  if (!verifyCronToken(req)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
   
-  const body = await req.json().catch(() => ({}));
-  return handleFollowups(req, body);
+  const body: unknown = await req.json().catch(() => null);
+  return handleFollowups(body);
 }
 
-async function handleFollowups(req: NextRequest, body: any) {
+async function handleFollowups(body: unknown) {
   try {
-    const { spreadsheetId, sheetName, smtpConfig, followUpRules, useAI } = body as {
-      spreadsheetId?: string;
-      sheetName?: string;
-      smtpConfig?: { host: string; port: number; user: string; pass: string };
-      followUpRules?: FollowUpRule[];
-      useAI?: boolean;
-    };
+    if (!isRecord(body) || !validOptionalString(body.spreadsheetId) || !validOptionalString(body.sheetName) ||
+      (body.smtpConfig !== undefined && !isConnectionConfig(body.smtpConfig)) ||
+      (body.useAI !== undefined && typeof body.useAI !== 'boolean') ||
+      (body.followUpRules !== undefined && (!Array.isArray(body.followUpRules) || !body.followUpRules.every(isFollowUpRule)))) return NextResponse.json({ error: 'Invalid request configuration' }, { status: 400 });
+    const spreadsheetId = body.spreadsheetId;
+    const sheetName = body.sheetName;
+    const smtpConfig = isConnectionConfig(body.smtpConfig) ? body.smtpConfig : undefined;
+    const followUpRules = Array.isArray(body.followUpRules) ? body.followUpRules.filter(isFollowUpRule) : undefined;
+    const useAI = body.useAI;
 
-    // Get SMTP config from body or use SES if available
+    try {
+      assertTrackingConfigured();
+    } catch {
+      return NextResponse.json({
+        error: 'Tracking configuration unavailable. Configure TRACKING_SIGNING_SECRET with at least 32 bytes and NEXT_PUBLIC_BASE_URL with a valid HTTP(S) origin.',
+      }, { status: 503 });
+    }
+
+    // Automatic GET workflows use server SMTP settings.
     let finalSmtpConfig = smtpConfig;
-    if (!finalSmtpConfig && process.env.AWS_SES_REGION) {
-      // Will use SES provider
-      finalSmtpConfig = undefined;
+    if ((!finalSmtpConfig || !finalSmtpConfig.host || !finalSmtpConfig.user || !finalSmtpConfig.pass) && process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) {
+      finalSmtpConfig = {
+        host: process.env.SMTP_HOST,
+        port: Number(process.env.SMTP_PORT || '587'),
+        user: process.env.SMTP_USER,
+        pass: process.env.SMTP_PASS,
+      };
     }
 
     // Use AI by default if GEMINI_API_KEY is set, or if explicitly requested
     const shouldUseAI = useAI !== false && !!process.env.GEMINI_API_KEY;
 
-    if (!finalSmtpConfig && !process.env.AWS_SES_REGION) {
+    if ((!finalSmtpConfig && process.env.EMAIL_PROVIDER === 'smtp') || (!finalSmtpConfig && !process.env.AWS_SES_REGION)) {
       return NextResponse.json({ 
         error: 'Missing SMTP config. Provide smtpConfig in request body or configure AWS SES.' 
       }, { status: 400 });
@@ -599,18 +586,15 @@ async function handleFollowups(req: NextRequest, body: any) {
     
     if (spreadsheetId) {
       // Single spreadsheet mode (backward compatible)
-      campaigns = [{ spreadsheetId, sheetName: sheetName || process.env.DEFAULT_SHEET_NAME }];
-      console.log(`[Follow-up] Single spreadsheet mode: ${spreadsheetId}`);
+      campaigns = [{ spreadsheetId: normalizeSpreadsheetId(spreadsheetId), sheetName: sheetName || process.env.DEFAULT_SHEET_NAME }];
     } else if (masterSpreadsheetId) {
       // Master spreadsheet mode - get all active campaigns filtered by FOLLOWUP type
-      console.log(`[Follow-up] Master spreadsheet mode: reading campaigns from ${masterSpreadsheetId}`);
       try {
         campaigns = await getActiveCampaigns(masterSpreadsheetId, masterSheetName, 'FOLLOWUP');
-        console.log(`[Follow-up] Found ${campaigns.length} active FOLLOWUP campaigns to process`);
-      } catch (error: any) {
+      } catch {
         return NextResponse.json(
           { 
-            error: `Failed to read master spreadsheet: ${error?.message || error}`,
+            error: 'Failed to read master spreadsheet',
             hint: 'Ensure MASTER_SPREADSHEET_ID is set and the master sheet has a "Spreadsheet ID" or "spreadsheetId" column'
           },
           { status: 400 }
@@ -629,7 +613,6 @@ async function handleFollowups(req: NextRequest, body: any) {
         );
       }
       campaigns = [{ spreadsheetId: defaultSpreadsheetId, sheetName: process.env.DEFAULT_SHEET_NAME }];
-      console.log(`[Follow-up] Using DEFAULT_TRACKING_SHEET_ID: ${defaultSpreadsheetId}`);
     }
 
     if (campaigns.length === 0) {
@@ -662,18 +645,15 @@ async function handleFollowups(req: NextRequest, body: any) {
       sent: 0,
       skipped: 0,
       errors: [] as string[],
-      campaigns: [] as Array<{ spreadsheetId: string; results: any }>
+      campaigns: [] as Array<{ spreadsheetId: string; results: { evaluated: number; sent: number; skipped: number; errors: string[] } | { error: string } }>
     };
 
     for (const campaign of campaigns) {
-      const startTime = Date.now();
-      let campaignError: string | undefined = undefined;
-      
+      let provider: ReturnType<typeof createEmailProvider> | undefined;
       try {
         const campaignSpreadsheetId = campaign.spreadsheetId;
         const campaignSheetName = campaign.sheetName || process.env.DEFAULT_SHEET_NAME || 'Sheet1';
         
-        console.log(`[Follow-up] Processing campaign: ${campaign.campaignName || campaignSpreadsheetId} (${campaignSpreadsheetId}), sheetName="${campaignSheetName}"`);
         
         // Get campaign subject from CampaignJobs sheet
         const campaignSubject = await getCampaignSubject(campaignSpreadsheetId);
@@ -683,12 +663,7 @@ async function handleFollowups(req: NextRequest, body: any) {
         const actualSheetName = trackingData.sheetNameUsed;
         const colIdx = trackingData.columnIndices;
         
-        console.log(`[Follow-up] Loaded ${rows.length} recipients from sheet "${actualSheetName}"`);
-        if (campaignSheetName !== actualSheetName) {
-          console.warn(`[Follow-up] ⚠️  Sheet name mismatch! Requested "${campaignSheetName}" but using "${actualSheetName}"`);
-        }
-        
-        const provider = createEmailProvider({ 
+        provider = createEmailProvider({
           smtp: finalSmtpConfig,
           ses: process.env.AWS_SES_REGION ? {
             region: process.env.AWS_SES_REGION,
@@ -701,13 +676,12 @@ async function handleFollowups(req: NextRequest, body: any) {
         const campaignResults = { evaluated: 0, sent: 0, skipped: 0, errors: [] as string[] };
         const now = new Date();
         
-        console.log(`[Follow-up] Starting follow-up check for sheet ${campaignSpreadsheetId}, sheetName="${actualSheetName}"`);
-        console.log(`[Follow-up] Using AI: ${shouldUseAI ? 'Yes (Gemini)' : 'No (Template)'}`);
 
         // Helper function to safely get column value
-        const getCol = (row: any[], idx: number): string => {
+        const getCol = (row: unknown[], idx: number): string => {
           if (idx < 0 || idx >= row.length) return '';
-          return (row[idx] ?? '').toString();
+          const value = row[idx];
+          return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? String(value) : '';
         };
 
         for (let i = 0; i < rows.length; i++) {
@@ -724,41 +698,26 @@ async function handleFollowups(req: NextRequest, body: any) {
       const delivered = getCol(row, colIdx.delivered);
       const deliveredAt = getCol(row, colIdx.deliveredAt);
       const seen = getCol(row, colIdx.seen);
-      const seenAt = getCol(row, colIdx.seenAt);
       const replied = getCol(row, colIdx.replied);
       const repliedAt = getCol(row, colIdx.repliedAt);
       const bounced = getCol(row, colIdx.bounced);
-      const bounceReason = getCol(row, colIdx.bounceReason);
       const complaint = getCol(row, colIdx.complaint);
       const suppressed = getCol(row, colIdx.suppressed);
       const followUpCount = getCol(row, colIdx.followUpCount);
       const lastFollowUpAt = getCol(row, colIdx.lastFollowUpAt);
-      const status = getCol(row, colIdx.status);
       const replyContent = getCol(row, colIdx.replyContent);
       const replyMessageId = getCol(row, colIdx.replyMessageId);
       
-      // Debug logging for threading values
-      if (replied === 'TRUE') {
-        console.log(`[Follow-up] ====== Row ${rowIndex} THREADING DEBUG ======`);
-        console.log(`  - Row has ${row.length} columns`);
-        console.log(`  - emailId column index: ${colIdx.emailId}, value: "${emailId}"`);
-        console.log(`  - replyMessageId column index: ${colIdx.replyMessageId}, raw value at index: "${row[colIdx.replyMessageId]}"`);
-        console.log(`  - replyMessageId after getCol: "${replyMessageId}"`);
-        console.log(`  - replyContent column index: ${colIdx.replyContent}, value: "${(replyContent || '').substring(0, 50)}..."`);
-        console.log(`  - Full row data (first 20 cols): ${JSON.stringify(row.slice(0, 20))}`);
-        console.log(`  ============================================`);
-      }
-
           campaignResults.evaluated++;
 
       // Skip if suppressed, bounced, or complained
-      if (suppressed === 'TRUE' || bounced === 'TRUE' || complaint === 'TRUE') {
+      if (isTrue(suppressed) || isTrue(bounced) || isTrue(complaint) || isTrue(getCol(row, colIdx.unsubscribed))) {
         campaignResults.skipped++;
         continue;
       }
 
       // Must have been delivered
-      if (delivered !== 'TRUE' || !deliveredAt) {
+      if (!isTrue(delivered) || !deliveredAt) {
         campaignResults.skipped++;
         continue;
       }
@@ -774,7 +733,7 @@ async function handleFollowups(req: NextRequest, body: any) {
       let lastContactDate: string | null = null;
       let hoursSinceLastContact = 0;
       let daysSinceLastContact = 0;
-      let isRepliedRecipient = replied === 'TRUE';
+      const isRepliedRecipient = replied === 'TRUE';
 
       if (isRepliedRecipient) {
         // For replied recipients: send follow-up 2 minutes after repliedAt
@@ -825,28 +784,8 @@ async function handleFollowups(req: NextRequest, body: any) {
         shouldSend = daysSinceLastContact >= minDaysSinceLastContact;
       }
       
-      // Detailed logging for debugging
-      console.log(`[Follow-up] Evaluating ${email}:`);
-      console.log(`  - delivered: ${delivered}, deliveredAt: ${deliveredAt}`);
-      console.log(`  - replied: ${replied}, repliedAt: ${repliedAt}, seen: ${seen}`);
-      console.log(`  - followUpCount: ${currentFollowUpCount}/4`);
-      console.log(`  - lastContactDate: ${lastContactDate}`);
-      console.log(`  - isRepliedRecipient: ${isRepliedRecipient}`);
-      if (isRepliedRecipient) {
-        if (currentFollowUpCount === 0) {
-          const minutesSince = (now.getTime() - new Date(lastContactDate || repliedAt || deliveredAt).getTime()) / (1000 * 60);
-          console.log(`  - minutesSinceReplied: ${minutesSince.toFixed(1)} (need 2+ minutes)`);
-        } else {
-          console.log(`  - hoursSinceLastFollowUp: ${hoursSinceLastContact.toFixed(1)}`);
-        }
-      } else {
-        console.log(`  - daysSinceLastContact: ${daysSinceLastContact}`);
-      }
-      console.log(`  - shouldSend: ${shouldSend}`);
-
       if (shouldSend) {
         try {
-          console.log(`[Follow-up] Generating follow-up #${currentFollowUpCount + 1} for ${email} (${daysSinceLastContact} days since last contact)`);
           
           let emailSubject: string;
           let emailHtml: string;
@@ -905,11 +844,7 @@ async function handleFollowups(req: NextRequest, body: any) {
 
           const inlinedHtml = juice(emailHtml);
           const newEmailId = randomUUID();
-          const pixelBase = process.env.NEXT_PUBLIC_BASE_URL || '';
-          
-          // Add tracking pixel and links
-          const pixelTag = `<img src="${pixelBase}/api/trk/open?emailId=${newEmailId}&sheetId=${campaignSpreadsheetId}&sheetName=${encodeURIComponent(actualSheetName)}" width="1" height="1" style="display:none;" alt="" />`;
-          const finalHtml = inlinedHtml + pixelTag;
+          const finalHtml = appendTrackingPixel(wrapTrackingLinks(inlinedHtml, newEmailId, campaignSpreadsheetId, actualSheetName), newEmailId, campaignSpreadsheetId, actualSheetName);
 
           // Get from address: SMTP user, or EMAIL_SENDER_ADDRESS (same as send route), or FROM_EMAIL
           // For AWS SES, the email must be verified in the SES console
@@ -919,9 +854,7 @@ async function handleFollowups(req: NextRequest, body: any) {
             || process.env.AWS_SES_FROM_EMAIL;
           
           if (!fromAddress) {
-            const errorMsg = 'FROM_EMAIL not configured. Set EMAIL_SENDER_ADDRESS or FROM_EMAIL in .env.local to a verified email address.';
-            console.error(`[Follow-up] ⚠️  ${errorMsg}`);
-            campaignResults.errors.push(`Configuration error: ${errorMsg}`);
+            campaignResults.errors.push('Provider configuration failed');
             continue;
           }
 
@@ -939,9 +872,6 @@ async function handleFollowups(req: NextRequest, body: any) {
           const trimmedEmailId = emailId?.toString().trim();
           const trimmedReplyMessageId = replyMessageId?.toString().trim();
           
-          console.log(`[Follow-up] Threading check for ${email}:`);
-          console.log(`  - emailId (for original Message-ID): "${trimmedEmailId || 'EMPTY'}"`);
-          console.log(`  - replyMessageId (for reply threading): "${trimmedReplyMessageId || 'EMPTY'}"`);
           
           if (trimmedEmailId) {
             // Use reply Message-ID if available (threads to their reply), otherwise thread to original
@@ -955,18 +885,6 @@ async function handleFollowups(req: NextRequest, body: any) {
               ...emailHeaders,
               ...threadingHeaders,
             };
-            
-            console.log(`[Follow-up] Threading headers for ${email}:`);
-            console.log(`  - In-Reply-To: ${threadingHeaders['In-Reply-To']}`);
-            console.log(`  - References: ${threadingHeaders['References']}`);
-            
-            if (trimmedReplyMessageId) {
-              console.log(`[Follow-up] ✅ Threading to recipient's reply`);
-            } else {
-              console.log(`[Follow-up] ⚠️ No replyMessageId found, threading to original email`);
-            }
-          } else {
-            console.warn(`[Follow-up] No original emailId found for ${email}, sending as new email (no threading)`);
           }
 
           const result = await provider.send({
@@ -986,36 +904,30 @@ async function handleFollowups(req: NextRequest, body: any) {
           if (result.success) {
             await updateFollowUpSent(campaignSpreadsheetId, rowIndex, currentFollowUpCount + 1, actualSheetName);
             campaignResults.sent++;
-            console.log(`[Follow-up] ✅ Successfully sent follow-up #${currentFollowUpCount + 1} to ${email}`);
           } else {
-            campaignResults.errors.push(`Failed to send follow-up to ${email}: ${result.error}`);
-            console.error(`[Follow-up] ❌ Failed to send to ${email}: ${result.error}`);
+            campaignResults.errors.push(`Failed to send follow-up to ${email}`);
           }
-        } catch (error) {
-          const errorMsg = error instanceof Error ? error.message : 'Unknown error';
+        } catch {
+          const errorMsg = 'Email delivery failed';
           campaignResults.errors.push(`Error sending to ${email}: ${errorMsg}`);
-          console.error(`[Follow-up] ❌ Error sending to ${email}:`, error);
         }
       } else {
         campaignResults.skipped++;
       }
     }
 
-    await provider.close?.();
-    
     // Aggregate results
     allResults.evaluated += campaignResults.evaluated;
     allResults.sent += campaignResults.sent;
     allResults.skipped += campaignResults.skipped;
     allResults.errors.push(...campaignResults.errors.map(e => `[${campaignSpreadsheetId}] ${e}`));
     allResults.campaigns.push({
-      spreadsheetId: campaignSpreadsheetId,
+      spreadsheetId: normalizeSpreadsheetId(campaignSpreadsheetId),
       results: campaignResults
     });
     
     // Update master spreadsheet status on success
     if (masterSpreadsheetId && campaign.rowIndex) {
-      const processingTime = ((Date.now() - startTime) / 1000).toFixed(1);
       await updateMasterSpreadsheetStatus(
         masterSpreadsheetId,
         masterSheetName,
@@ -1024,12 +936,10 @@ async function handleFollowups(req: NextRequest, body: any) {
           lastProcessed: new Date().toISOString(),
           error: campaignResults.errors.length > 0 ? campaignResults.errors.join('; ') : ''
         }
-      ).catch(err => console.error(`[Follow-up] Failed to update master spreadsheet status:`, err));
+          ).catch(() => console.error('Master spreadsheet status update failed'));
     }
-      } catch (error: any) {
-        const errorMsg = `Error processing campaign ${campaign.spreadsheetId}: ${error?.message || error}`;
-        console.error(`[Follow-up] ${errorMsg}`);
-        campaignError = errorMsg;
+      } catch {
+        const errorMsg = 'Campaign processing failed';
         allResults.errors.push(errorMsg);
         allResults.campaigns.push({
           spreadsheetId: campaign.spreadsheetId,
@@ -1046,7 +956,13 @@ async function handleFollowups(req: NextRequest, body: any) {
               lastProcessed: new Date().toISOString(),
               error: errorMsg
             }
-          ).catch(err => console.error(`[Follow-up] Failed to update master spreadsheet error status:`, err));
+          ).catch(() => console.error('Master spreadsheet status update failed'));
+        }
+      } finally {
+        try {
+          await provider?.close?.();
+        } catch {
+          console.warn('[Follow-up] Failed to close email provider');
         }
       }
     }
@@ -1057,11 +973,27 @@ async function handleFollowups(req: NextRequest, body: any) {
       results: allResults
     });
 
-  } catch (error) {
-    console.error('[Follow-up Scheduler] Error:', error);
+  } catch {
+    console.error('[Follow-up Scheduler] Error:');
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : 'Unknown error' },
+      { error: 'Request failed' },
       { status: 500 }
     );
   }
+}
+
+function isFollowUpRule(value: unknown): value is FollowUpRule {
+ return isRecord(value) && (value.condition === 'seen_no_reply' || value.condition === 'delivered_not_seen') && typeof value.delayHours === 'number' && Number.isFinite(value.delayHours) && value.delayHours >= 0 && typeof value.subject === 'string' && typeof value.htmlTemplate === 'string';
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+function validOptionalString(value: unknown): value is string | undefined {
+  return value === undefined || (typeof value === 'string' && value.trim().length > 0);
+}
+function isConnectionConfig(value: unknown): value is { host: string; port: number; user: string; pass: string; tls?: boolean } {
+  return isRecord(value) && ['host', 'user', 'pass'].every(key => typeof value[key] === 'string' && value[key].trim().length > 0) &&
+    typeof value.port === 'number' && Number.isInteger(value.port) && value.port > 0 && value.port <= 65535 &&
+    (value.tls === undefined || typeof value.tls === 'boolean');
 }

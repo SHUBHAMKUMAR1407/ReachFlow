@@ -1,8 +1,11 @@
+import { errorDetails } from '@/lib/errors';
+import { normalizeSpreadsheetId } from '@/lib/input-validation';
 import { NextResponse } from 'next/server';
 import { google } from 'googleapis';
 import fs from 'node:fs';
+import type { JWTInput } from 'google-auth-library';
 
-function loadServiceAccountJson(): any {
+function loadServiceAccountJson(): JWTInput {
   const fromFile = process.env.GOOGLE_SERVICE_ACCOUNT_KEY_FILE;
   const fromB64 = process.env.GOOGLE_SERVICE_ACCOUNT_KEY_BASE64;
   const fromInline = process.env.GOOGLE_SERVICE_ACCOUNT_KEY;
@@ -15,7 +18,7 @@ function loadServiceAccountJson(): any {
       if (fs.existsSync(fromFile)) {
         raw = fs.readFileSync(fromFile, 'utf8');
       }
-    } catch (error) {
+    } catch {
       // File system not available (e.g., on Vercel), continue to other methods
       console.warn('[Fetch Recipients] File system access not available, trying other credential methods');
     }
@@ -79,9 +82,9 @@ export async function POST(request: Request) {
     // Discover available sheets and resolve target sheet name
     let meta;
     try {
-      meta = await sheets.spreadsheets.get({ spreadsheetId });
-    } catch (error: any) {
-      if (error?.code === 403 || error?.status === 403) {
+      meta = await sheets.spreadsheets.get({ spreadsheetId: normalizeSpreadsheetId(spreadsheetId) });
+    } catch (error: unknown) {
+      if (errorDetails(error).code === 403 || errorDetails(error).status === 403) {
         // Try to get service account email from credentials
         let serviceAccountEmail = 'your-service-account@project.iam.gserviceaccount.com';
         try {
@@ -124,7 +127,7 @@ export async function POST(request: Request) {
 
     // Fetch all data from resolved sheet, quoting title for spaces/special chars
     const response = await sheets.spreadsheets.values.get({
-      spreadsheetId,
+      spreadsheetId: normalizeSpreadsheetId(spreadsheetId),
       range: toA1AllCols(targetTitle),
     });
 
@@ -141,10 +144,10 @@ export async function POST(request: Request) {
     const headers = rows[0] as string[];
     
     // Convert remaining rows to objects
-    const recipients = rows.slice(1).map((row: any[]) => {
+    const recipients = rows.slice(1).map((row: unknown[]) => {
       const recipient: Record<string, string> = {};
       headers.forEach((header, index) => {
-        recipient[header] = row[index] || '';
+        recipient[header] = row[index] == null ? '' : String(row[index]);
       });
       return recipient;
     });
@@ -172,11 +175,11 @@ export async function POST(request: Request) {
       availableSheets: availableTitles
     });
 
-  } catch (error: any) {
-    console.error('[FETCH RECIPIENTS ERROR]:', error);
+  } catch (error: unknown) {
+    console.error('[FETCH RECIPIENTS ERROR]:');
 
-    const message = (error && error.message) ? String(error.message) : 'Unknown error';
-    const code = error?.code || '';
+    const message = errorDetails(error).message;
+    const code = errorDetails(error).code || '';
 
     if (code === 'ERR_OSSL_UNSUPPORTED' || message.includes('DECODER routines')) {
       return NextResponse.json({
@@ -185,7 +188,7 @@ export async function POST(request: Request) {
     }
 
     return NextResponse.json(
-      { error: message },
+      { error: 'Unable to read spreadsheet' },
       { status: 500 }
     );
   }

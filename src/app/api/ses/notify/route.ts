@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { verifySnsSignature, handleSubscriptionConfirmation, extractSesEvent, SnsMessage } from '@/lib/sns-validator'
+import { verifySnsSignature, handleSubscriptionConfirmation, extractSesEvent, parseSnsMessage } from '@/lib/sns-validator'
 import { markDelivered, markBounced, markComplaint } from '@/lib/sheets'
 
-async function safeParseBody(req: NextRequest): Promise<any> {
+async function safeParseBody(req: NextRequest): Promise<unknown> {
   try {
     const text = await req.text()
     return JSON.parse(text)
@@ -16,20 +16,13 @@ async function safeParseBody(req: NextRequest): Promise<any> {
 }
 
 export async function POST(req: NextRequest) {
-  const payload = (await safeParseBody(req)) as SnsMessage | null
+  const payload = parseSnsMessage(await safeParseBody(req))
   if (!payload) {
     return NextResponse.json({ ok: false, error: 'Invalid SNS payload' }, { status: 400 })
   }
 
-  // Optionally verify signature (recommended in production)
-  try {
-    const valid = await verifySnsSignature(payload)
-    if (!valid) {
-      return NextResponse.json({ ok: false, error: 'Invalid SNS signature' }, { status: 400 })
-    }
-  } catch (e) {
-    // Proceed even if verification library not available in dev
-    console.warn('[SES Notify] Signature verification skipped:', (e as any)?.message)
+  if (!(await verifySnsSignature(payload))) {
+    return NextResponse.json({ ok: false, error: 'Invalid SNS signature or topic' }, { status: 403 })
   }
 
   if (payload.Type === 'SubscriptionConfirmation') {
@@ -43,26 +36,24 @@ export async function POST(req: NextRequest) {
 
   try {
     const event = extractSesEvent(payload)
-    const notifType = event.notificationType || event.eventType
+    const notifType = event.notificationType || event.eventType || ''
     console.log(`[SES Notify] Received notification type: ${notifType}`)
-    console.log(`[SES Notify] Event structure:`, JSON.stringify(event, null, 2))
     
     // Try multiple ways to extract tags
     const tags = event.mail?.tags || {}
-    console.log(`[SES Notify] Tags from event.mail.tags:`, tags)
     
     // SES tags can be in different formats - try all possibilities
-    let emailId: string | undefined = 
+    const emailId: string | undefined =
       (tags.emailId && (Array.isArray(tags.emailId) ? tags.emailId[0] : tags.emailId)) ||
       (tags['X-Email-Id'] && (Array.isArray(tags['X-Email-Id']) ? tags['X-Email-Id'][0] : tags['X-Email-Id'])) ||
       event.mail?.commonHeaders?.['X-Email-Id']
     
-    let sheetId: string | undefined = 
+    const sheetId: string | undefined =
       (tags.sheetId && (Array.isArray(tags.sheetId) ? tags.sheetId[0] : tags.sheetId)) ||
       (tags['X-Sheet-Id'] && (Array.isArray(tags['X-Sheet-Id']) ? tags['X-Sheet-Id'][0] : tags['X-Sheet-Id'])) ||
       event.mail?.commonHeaders?.['X-Sheet-Id']
     
-    let sheetName: string | undefined = 
+    const sheetName: string | undefined =
       (tags.sheetName && (Array.isArray(tags.sheetName) ? tags.sheetName[0] : tags.sheetName)) ||
       (tags['X-Sheet-Name'] && (Array.isArray(tags['X-Sheet-Name']) ? tags['X-Sheet-Name'][0] : tags['X-Sheet-Name'])) ||
       event.mail?.commonHeaders?.['X-Sheet-Name']
@@ -79,7 +70,7 @@ export async function POST(req: NextRequest) {
       await markDelivered(sheetId, emailId, sheetName || 'Sheet1')
       console.log(`[SES Notify] Successfully marked delivered for emailId=${emailId}`)
     } else if (/bounce/i.test(notifType)) {
-      const reasons = event.bounce?.bouncedRecipients?.map((r: any) => r.diagnosticCode || r.status) || []
+      const reasons = event.bounce?.bouncedRecipients?.map((r) => r.diagnosticCode || r.status) || []
       console.log(`[SES Notify] Processing bounce event for emailId=${emailId}, reasons: ${reasons.join(', ')}`)
       await markBounced(sheetId, emailId, reasons.join('; ') || 'Bounced', sheetName || 'Sheet1')
       console.log(`[SES Notify] Successfully marked bounced for emailId=${emailId}`)
@@ -92,8 +83,8 @@ export async function POST(req: NextRequest) {
     }
 
     return NextResponse.json({ ok: true })
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error('[SES Notify] Error processing notification:', err)
-    return NextResponse.json({ ok: false, error: err?.message || 'Unknown error' }, { status: 500 })
+    return NextResponse.json({ ok: false, error: 'Failed to process notification' }, { status: 500 })
   }
 }

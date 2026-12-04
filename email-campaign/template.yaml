@@ -19,8 +19,8 @@ Resources:
   CampaignQueue:
     Type: AWS::SQS::Queue
     Properties:
-      QueueName: email-campaign-queue
-      VisibilityTimeout: 900
+      QueueName: reachflow-campaign-queue
+      VisibilityTimeout: 5400
       MessageRetentionPeriod: 1209600
       ReceiveMessageWaitTimeSeconds: 20
       RedrivePolicy:
@@ -31,7 +31,7 @@ Resources:
   CampaignDLQ:
     Type: AWS::SQS::Queue
     Properties:
-      QueueName: email-campaign-dlq
+      QueueName: reachflow-campaign-dlq
       MessageRetentionPeriod: 1209600
 
   # Lambda processor for async jobs
@@ -53,10 +53,16 @@ Resources:
             Enabled: true
       Environment:
         Variables:
+          EMAIL_PROVIDER: !Ref ParamEmailProvider
+          SMTP_HOST: !Ref ParamSMTPHost
+          SMTP_PORT: !Ref ParamSMTPPort
+          SMTP_USER: !Ref ParamSMTPUser
+          SMTP_PASS: !Ref ParamSMTPPass
           AWS_SES_REGION: !Ref AWS::Region
           AWS_SES_CONFIGURATION_SET: !Ref ParamSESConfigurationSet
           GOOGLE_SERVICE_ACCOUNT_KEY: !Ref ParamGoogleServiceAccountKey
           NEXT_PUBLIC_BASE_URL: !Ref ParamBaseUrl
+          TRACKING_SIGNING_SECRET: !Ref ParamTrackingSigningSecret
       Policies:
         # SES permissions
         - Statement:
@@ -76,9 +82,33 @@ Resources:
             Resource: !GetAtt CampaignQueue.Arn
 
 Parameters:
+  ParamTrackingSigningSecret:
+    Type: String
+    NoEcho: true
+    MinLength: 32
+    Description: Shared tracking HMAC secret; must contain at least 32 UTF-8 bytes.
+  ParamEmailProvider:
+    Type: String
+    Default: ses
+    AllowedValues: [ses, smtp]
+  ParamSMTPHost:
+    Type: String
+    Default: ''
+  ParamSMTPPort:
+    Type: String
+    Default: '587'
+  ParamSMTPUser:
+    Type: String
+    NoEcho: true
+    Default: ''
+  ParamSMTPPass:
+    Type: String
+    NoEcho: true
+    Default: ''
   ParamSESConfigurationSet:
     Type: String
-    Description: AWS SES Configuration Set name for tracking.
+    Default: reachflow-email-config
+    Description: Existing AWS SES configuration set name for tracking (configure SNS event destinations separately).
   ParamGoogleServiceAccountKey:
     Type: String
     NoEcho: true
@@ -97,3 +127,7 @@ Outputs:
   CampaignDLQUrl:
     Description: "SQS DLQ URL"
     Value: !Ref CampaignDLQ
+
+  CampaignProcessorFunctionName:
+    Description: Worker function name
+    Value: !Ref CampaignProcessorFunction

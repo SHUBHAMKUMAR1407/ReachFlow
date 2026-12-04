@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from 'react';
-import { useWizardStore } from '@/store/wizardStore';
+import { type Recipient, type SmtpConfig, useWizardStore } from '@/store/wizardStore';
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
@@ -12,6 +12,25 @@ import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
 import { generateHtmlFromBlocks } from '../../lib/blockToHtml';
 
+
+interface SendRequest {
+    recipients: Recipient[];
+    subject: string;
+    htmlContent: string;
+    spreadsheetId?: string;
+    sheetName?: string;
+    masterSpreadsheetId?: string;
+    masterSheetName?: string;
+    smtpConfig?: SmtpConfig;
+}
+
+interface DeliveryHealth {
+    baseUrlOk: boolean;
+    pixelReachable: boolean;
+    sesEnvOk: boolean;
+    sesConfigSetOk: boolean;
+    webhookEndpoint?: string;
+}
 
 export function StepReviewSend({ onBack }: { onBack: () => void }) {
     const {
@@ -25,7 +44,7 @@ export function StepReviewSend({ onBack }: { onBack: () => void }) {
     const [testEmail, setTestEmail] = useState('');
     const [isSending, setIsSending] = useState(false);
     const [checking, setChecking] = useState(false);
-    const [health, setHealth] = useState<any | null>(null);
+    const [health, setHealth] = useState<DeliveryHealth | null>(null);
     const [testingPixel, setTestingPixel] = useState(false);
     
     
@@ -51,7 +70,7 @@ export function StepReviewSend({ onBack }: { onBack: () => void }) {
         const testRecipient = { ...firstRecipientData, email: testEmail };
 
         try {
-            const payload: any = {
+            const payload: SendRequest = {
                 recipients: [testRecipient],
                 subject: `[TEST] ${subject}`,
                 htmlContent: finalHtmlToSend,
@@ -111,7 +130,7 @@ export function StepReviewSend({ onBack }: { onBack: () => void }) {
                 throw new Error('No recipients found. Please add recipients via CSV upload or fetch from spreadsheet.');
             }
 
-            const payload: any = {
+            const payload: SendRequest = {
                 recipients,
                 subject,
                 htmlContent: finalHtmlToSend,
@@ -161,7 +180,7 @@ export function StepReviewSend({ onBack }: { onBack: () => void }) {
         try {
             setChecking(true);
             const res = await fetch('/api/health/status');
-            const data = await res.json();
+            const data: DeliveryHealth = await res.json();
             setHealth(data);
             if (!res.ok) throw new Error('Health check failed');
             const msgs = [] as string[];
@@ -170,8 +189,8 @@ export function StepReviewSend({ onBack }: { onBack: () => void }) {
             msgs.push(data.sesEnvOk ? 'SES env ok' : 'SES env missing');
             msgs.push(data.sesConfigSetOk ? 'Config set ok' : 'Config set missing');
             toast.message('Health status', { description: msgs.join(' • ') });
-        } catch (e: any) {
-            toast.error(e?.message || 'Health check error');
+        } catch (e: unknown) {
+            toast.error(e instanceof Error ? e.message : 'Health check error');
         } finally {
             setChecking(false);
         }
@@ -198,8 +217,8 @@ export function StepReviewSend({ onBack }: { onBack: () => void }) {
             toast.success('Pixel test success', {
                 description: `Updated seen/seenAt for ${data.email} (row ${data.rowNum})`,
             });
-        } catch (e: any) {
-            toast.error(e?.message || 'Pixel test failed');
+        } catch (e: unknown) {
+            toast.error(e instanceof Error ? e.message : 'Pixel test failed');
         } finally {
             setTestingPixel(false);
         }
@@ -225,24 +244,24 @@ export function StepReviewSend({ onBack }: { onBack: () => void }) {
                         </Badge>
                         {useMasterSpreadsheet ? (
                             <>
-                                <Badge variant="default" className="bg-blue-600">
+                                <Badge variant="default" className="bg-primary">
                                     <CheckCircle2 className="h-3 w-3 mr-1" /> Master Spreadsheet Mode
                                 </Badge>
-                                <Badge variant="default" className="bg-green-600">
+                                <Badge variant="default" className="bg-success text-[#0F172A]">
                                     <CheckCircle2 className="h-3 w-3 mr-1" /> Multi-Campaign Tracking
                                 </Badge>
                             </>
                         ) : googleSheetId ? (
                             <>
-                                <Badge variant="default" className="bg-green-600">
+                                <Badge variant="default" className="bg-success text-[#0F172A]">
                                     <CheckCircle2 className="h-3 w-3 mr-1" /> Open Tracking
                                 </Badge>
                                 {emailProvider === 'ses' && (
                                     <>
-                                        <Badge variant="default" className="bg-green-600">
+                                        <Badge variant="default" className="bg-success text-[#0F172A]">
                                             <CheckCircle2 className="h-3 w-3 mr-1" /> Delivery Tracking
                                         </Badge>
-                                        <Badge variant="default" className="bg-green-600">
+                                        <Badge variant="default" className="bg-success text-[#0F172A]">
                                             <CheckCircle2 className="h-3 w-3 mr-1" /> Bounce/Complaint Tracking
                                         </Badge>
                                     </>
@@ -254,7 +273,7 @@ export function StepReviewSend({ onBack }: { onBack: () => void }) {
                             </Badge>
                         )}
                         {isAutomationEnabled && (
-                            <Badge variant="default" className="bg-purple-600">
+                            <Badge variant="default" className="bg-accent">
                                 <CheckCircle2 className="h-3 w-3 mr-1" /> Reply Tracking
                             </Badge>
                         )}

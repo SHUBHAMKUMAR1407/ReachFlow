@@ -1,5 +1,8 @@
+import { errorDetails } from '@/lib/errors';
+import { readFileSync } from 'node:fs';
+import { normalizeSpreadsheetId } from '@/lib/input-validation';
 import { NextRequest, NextResponse } from 'next/server'
-import { google, sheets_v4 } from 'googleapis'
+import { google } from 'googleapis'
 
 type SheetsCreds = {
   type: string
@@ -27,7 +30,7 @@ function loadServiceAccountFromEnv(): SheetsCreds | null {
   const inlineJson = process.env.GOOGLE_SERVICE_ACCOUNT_KEY
   try {
     if (filePath) {
-      const raw = require('fs').readFileSync(filePath, 'utf8')
+      const raw = readFileSync(filePath, 'utf8')
       const parsed = JSON.parse(raw)
       parsed.private_key = normalizePrivateKey(parsed.private_key)
       return parsed
@@ -43,7 +46,7 @@ function loadServiceAccountFromEnv(): SheetsCreds | null {
       parsed.private_key = normalizePrivateKey(parsed.private_key)
       return parsed
     }
-  } catch (e) {
+  } catch {
     // fallthrough to return null and surface error later
   }
   return null
@@ -86,15 +89,14 @@ export async function POST(req: NextRequest) {
     })
     const sheets = google.sheets({ version: 'v4', auth: jwt })
 
-    const meta = await sheets.spreadsheets.get({ spreadsheetId: sheetId })
+    const meta = await sheets.spreadsheets.get({ spreadsheetId: normalizeSpreadsheetId(sheetId) })
     const titles = (meta.data.sheets || [])
       .map((s) => s.properties?.title)
       .filter((t): t is string => !!t)
 
     return NextResponse.json({ ok: true, availableSheets: titles })
-  } catch (err: any) {
-    const message = err?.message || 'Unknown error'
-    const status = typeof err?.code === 'number' ? err.code : 500
-    return NextResponse.json({ ok: false, error: message }, { status })
+  } catch (err: unknown) {
+    const status = errorDetails(err).code === 403 ? 403 : 500
+    return NextResponse.json({ ok: false, error: 'Unable to read spreadsheet' }, { status })
   }
 }

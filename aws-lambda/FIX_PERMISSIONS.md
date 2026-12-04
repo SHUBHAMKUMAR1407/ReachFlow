@@ -1,88 +1,17 @@
-# Fix IAM Permissions for Deployment
+# ReachFlow AWS cron operations
 
-The deployment failed because your IAM user needs EventBridge permissions.
+The SAM template provisions the Python cron handler and two EventBridge rules at two-minute intervals. The cron function has the requested fixed name; rule names derive from the stack and outputs expose resource identifiers. Existing stacks are not renamed automatically. Name changes can replace resources: review a change set and drain old queues during a separately authorized migration.
 
-## Quick Fix
+Configure VERCEL_APP_URL and CRON_SECRET_TOKEN in the server environment. The token must match the application cron token. Never commit parameter overrides, credentials or application-specific domains. Rotate the previously committed cron token in both environments; deleting it from these files does not revoke it or remove history.
 
-Add this policy to your IAM user (`saurabh`):
+For a future authorized deployment, run sam build from this directory, then ./deploy-sam.sh with VERCEL_APP_URL and CRON_SECRET_TOKEN supplied through a protected environment. The helper requests change-set review. Do not save secret overrides to samconfig.toml or shell history. No deployment is part of this change.
 
-### Option 1: Using AWS Console
+Use sam logs -n CronHandlerFunction --stack-name reachflow-stack for logs. Discover function names through CronHandlerFunctionName rather than copying account ARNs. Use a deployment role scoped to the stack's CloudFormation, Lambda, EventBridge, IAM pass-role and artifact bucket operations; do not grant AdministratorAccess as a troubleshooting shortcut.
 
-1. Go to [IAM Console](https://console.aws.amazon.com/iam)
-2. Click **Users** → **saurabh**
-3. Click **Add permissions** → **Attach policies directly**
-4. Search for and attach: **AmazonEventBridgeFullAccess**
-5. Or create a custom policy with these permissions:
+The manual GitHub workflow uses repository secrets and has no scheduled trigger. Keep a single scheduler enabled. See ../email-campaign/README.md for SQS SMTP environment configuration, suppression and SES/SNS delivery events.
 
-```json
-{
-    "Version": "2012-10-17",
-    "Statement": [
-        {
-            "Effect": "Allow",
-            "Action": [
-                "events:*",
-                "lambda:*",
-                "iam:CreateRole",
-                "iam:AttachRolePolicy",
-                "iam:PutRolePolicy",
-                "iam:GetRole",
-                "iam:PassRole",
-                "cloudformation:*",
-                "s3:*",
-                "logs:*"
-            ],
-            "Resource": "*"
-        }
-    ]
-}
-```
+The cron template uses reachflow-stack. The independently managed worker template uses reachflow-campaign-stack: deploying two complete templates to the same stack would reconcile away resources owned by the other template. Keeping separate stacks preserves the existing architecture. Do not deploy one template over the other.
 
-### Option 2: Using AWS CLI
+The requested physical names are reachflow-cron-handler, reachflow-campaign-queue and reachflow-campaign-dlq. These names are fixed per account/region; use a different account/region for another installation, or explicitly change the names before provisioning. Queue URLs and ARNs still come from stack outputs/references. The worker defaults to the existing SES configuration set reachflow-email-config; provision that set and its SNS event destinations separately, as before. This template does not create or rename the existing SES configuration set.
 
-```bash
-# Attach EventBridge full access policy
-aws iam attach-user-policy \
-  --user-name saurabh \
-  --policy-arn arn:aws:iam::aws:policy/AmazonEventBridgeFullAccess
-
-# Or attach CloudFormation full access (includes EventBridge)
-aws iam attach-user-policy \
-  --user-name saurabh \
-  --policy-arn arn:aws:iam::aws:policy/AWSCloudFormationFullAccess
-```
-
-### Option 3: Use Admin Access (For Testing)
-
-If you have admin access, you can use:
-```bash
-aws iam attach-user-policy \
-  --user-name saurabh \
-  --policy-arn arn:aws:iam::aws:policy/AdministratorAccess
-```
-
-## After Adding Permissions
-
-Wait a few seconds for permissions to propagate, then redeploy:
-
-```bash
-cd aws-lambda
-sam deploy --stack-name quickmail-cron-jobs \
-  --capabilities CAPABILITY_IAM \
-  --region ap-south-1 \
-  --parameter-overrides \
-    ParamVercelAppUrl="smtp-mail-sigma.vercel.app" \
-    ParamCronSecretToken="62a602c3ec34a29eb451b7fecf51bb8f6447aac1aba5766ba5ffcf6b8419441f" \
-  --no-confirm-changeset
-```
-
-## Required Permissions Summary
-
-Your IAM user needs:
-- ✅ **EventBridge**: `events:*` (or at least `events:PutRule`, `events:DescribeRule`, `events:PutTargets`)
-- ✅ **Lambda**: `lambda:*` (or create/invoke permissions)
-- ✅ **IAM**: `iam:CreateRole`, `iam:PassRole` (for Lambda execution role)
-- ✅ **CloudFormation**: `cloudformation:*` (for stack management)
-- ✅ **S3**: `s3:*` (for SAM deployment bucket)
-- ✅ **CloudWatch Logs**: `logs:*` (for Lambda logs)
-
+Cron authentication is bearer-only: both the Lambda caller and manual GitHub workflow send Authorization: Bearer <CRON_SECRET_TOKEN>. The secret is never appended to a URL. Follow-up API processing can take 300 seconds; HTTP clients allow 330 seconds and the cron Lambda allows 360 seconds. The two-minute schedules can overlap while a previous run is still active; coordinate application locking or schedule changes separately.

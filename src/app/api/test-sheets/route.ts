@@ -15,10 +15,9 @@ export async function GET(req: NextRequest) {
       spreadsheetId: sheetId,
       availableSheets: titles 
     });
-  } catch (error: any) {
+  } catch {
     return NextResponse.json({ 
-      error: error?.message || 'Failed to get sheets',
-      details: error?.toString()
+      error: 'Request failed',
     }, { status: 500 });
   }
 }

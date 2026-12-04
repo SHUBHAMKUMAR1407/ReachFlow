@@ -1,130 +1,21 @@
-# email-campaign
+# ReachFlow campaign worker
 
-This project contains source code and supporting files for a serverless application that you can deploy with the SAM CLI. It includes the following files and folders.
+SAM provisions SQS, a DLQ and a Python worker. Queues have the requested fixed names and the worker function name is generated; read CampaignQueueUrl, CampaignDLQUrl and CampaignProcessorFunctionName from outputs. Configure the application's AWS_SQS_QUEUE_URL with that output.
 
-- hello_world - Code for the application's Lambda function.
-- events - Invocation events that you can use to invoke the function.
-- tests - Unit tests for the application code. 
-- template.yaml - A template that defines the application's AWS resources.
+Jobs contain campaignId, subject, htmlContent, recipients, emailProvider (smtp or ses), fromAddress, and optional tracking/master sheet identifiers. Do not include smtpConfig or credentials. SMTP_HOST, SMTP_PORT, SMTP_USER and SMTP_PASS belong exclusively in the worker environment. Credential SAM parameters use NoEcho. Port 465 uses TLS; other ports require STARTTLS. SES uses AWS_SES_REGION and AWS_SES_CONFIGURATION_SET. GOOGLE_SERVICE_ACCOUNT_KEY is server-only JSON.
 
-The application uses several AWS resources, including Lambda functions and an API Gateway API. These resources are defined in the `template.yaml` file in this project. You can update the template to add AWS resources through the same deployment process that updates your application code.
+The worker checks suppressed, bounced, complaint, unsubscribed and status flags, then rereads the tracking sheet before sending. All suppression lookups are preflighted before any sends; transient preflight failures retry safely without a sent prefix. A confirmed missing row is treated as suppressed and skipped. Each eligible recipient is rechecked before sending. A late recheck failure skips that recipient and increments failedCount without retrying the whole campaign; review failed recipients separately. Keep the A:R recipient schema, with suppression in O.
 
-If you prefer to use an integrated development environment (IDE) to build and test your application, you can use the AWS Toolkit.  
-The AWS Toolkit is an open source plug-in for popular IDEs that uses the SAM CLI to build and deploy serverless applications on AWS. The AWS Toolkit also adds a simplified step-through debugging experience for Lambda function code. See the following links to get started.
+SES acceptance means Sent; SES delivered and deliveredAt fields are set only by SNS delivery events. For SMTP only, successful server acceptance sets delivered=true and deliveredAt to the acceptance timestamp so the existing cron follow-up eligibility continues to work. These SMTP fields do not prove inbox delivery. Configure the SES configuration set to publish delivery/bounce/complaint events to SNS and subscribe the application's /api/ses/notify HTTPS endpoint. That endpoint validates SNS signatures and updates sheets; this worker does not accept public SNS HTTP payloads. SMTP requires provider-specific delivery feedback.
 
-* [CLion](https://docs.aws.amazon.com/toolkit-for-jetbrains/latest/userguide/welcome.html)
-* [GoLand](https://docs.aws.amazon.com/toolkit-for-jetbrains/latest/userguide/welcome.html)
-* [IntelliJ](https://docs.aws.amazon.com/toolkit-for-jetbrains/latest/userguide/welcome.html)
-* [WebStorm](https://docs.aws.amazon.com/toolkit-for-jetbrains/latest/userguide/welcome.html)
-* [Rider](https://docs.aws.amazon.com/toolkit-for-jetbrains/latest/userguide/welcome.html)
-* [PhpStorm](https://docs.aws.amazon.com/toolkit-for-jetbrains/latest/userguide/welcome.html)
-* [PyCharm](https://docs.aws.amazon.com/toolkit-for-jetbrains/latest/userguide/welcome.html)
-* [RubyMine](https://docs.aws.amazon.com/toolkit-for-jetbrains/latest/userguide/welcome.html)
-* [DataGrip](https://docs.aws.amazon.com/toolkit-for-jetbrains/latest/userguide/welcome.html)
-* [VS Code](https://docs.aws.amazon.com/toolkit-for-vscode/latest/userguide/welcome.html)
-* [Visual Studio](https://docs.aws.amazon.com/toolkit-for-visual-studio/latest/user-guide/welcome.html)
+Use STACK_NAME and AWS_REGION with ../monitor-sqs.sh, or override QUEUE_URL, DLQ_URL and LAMBDA_FUNCTION. The monitor only reads resources. SQS retries may duplicate earlier successful sends if a later recipient fails; durable idempotency is not provided.
 
-## Deploy the sample application
+Offline validation: Python compileall and unittest discovery in tests/unit. The optional integration check reads worker stack outputs and is skipped unless REACHFLOW_RUN_AWS_TESTS=1 is explicitly set; no live AWS checks were run. Nothing was deployed.
 
-The Serverless Application Model Command Line Interface (SAM CLI) is an extension of the AWS CLI that adds functionality for building and testing Lambda applications. It uses Docker to run your functions in an Amazon Linux environment that matches Lambda. It can also emulate your application's build environment and API.
+The cron template uses reachflow-stack. The independently managed worker template uses reachflow-campaign-stack: deploying two complete templates to the same stack would reconcile away resources owned by the other template. Keeping separate stacks preserves the existing architecture. Do not deploy one template over the other.
 
-To use the SAM CLI, you need the following tools.
+The requested physical names are reachflow-cron-handler, reachflow-campaign-queue and reachflow-campaign-dlq. These names are fixed per account/region; use a different account/region for another installation, or explicitly change the names before provisioning. Queue URLs and ARNs still come from stack outputs/references. The worker defaults to the existing SES configuration set reachflow-email-config; provision that set and its SNS event destinations separately, as before. This template does not create or rename the existing SES configuration set.
 
-* SAM CLI - [Install the SAM CLI](https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/serverless-sam-cli-install.html)
-* [Python 3 installed](https://www.python.org/downloads/)
-* Docker - [Install Docker community edition](https://hub.docker.com/search/?type=edition&offering=community)
+Runtime logging omits recipient addresses, row values, sheet identifiers, message bodies and raw provider exceptions. SMTP failures expose only a generic message in logs and results; SQS handler failures rethrow a generic error without the original exception chain. Remaining operational logs include invocation lifecycle, aggregate send counts and generic workflow/classification status. AWS service access/audit logs and previously retained CloudWatch logs have separate retention and access policies; this edit does not erase historical logs.
 
-To build and deploy your application for the first time, run the following in your shell:
-
-```bash
-sam build --use-container
-sam deploy --guided
-```
-
-The first command will build the source of your application. The second command will package and deploy your application to AWS, with a series of prompts:
-
-* **Stack Name**: The name of the stack to deploy to CloudFormation. This should be unique to your account and region, and a good starting point would be something matching your project name.
-* **AWS Region**: The AWS region you want to deploy your app to.
-* **Confirm changes before deploy**: If set to yes, any change sets will be shown to you before execution for manual review. If set to no, the AWS SAM CLI will automatically deploy application changes.
-* **Allow SAM CLI IAM role creation**: Many AWS SAM templates, including this example, create AWS IAM roles required for the AWS Lambda function(s) included to access AWS services. By default, these are scoped down to minimum required permissions. To deploy an AWS CloudFormation stack which creates or modifies IAM roles, the `CAPABILITY_IAM` value for `capabilities` must be provided. If permission isn't provided through this prompt, to deploy this example you must explicitly pass `--capabilities CAPABILITY_IAM` to the `sam deploy` command.
-* **Save arguments to samconfig.toml**: If set to yes, your choices will be saved to a configuration file inside the project, so that in the future you can just re-run `sam deploy` without parameters to deploy changes to your application.
-
-You can find your API Gateway Endpoint URL in the output values displayed after deployment.
-
-## Use the SAM CLI to build and test locally
-
-Build your application with the `sam build --use-container` command.
-
-```bash
-email-campaign$ sam build --use-container
-```
-
-The SAM CLI installs dependencies defined in `hello_world/requirements.txt`, creates a deployment package, and saves it in the `.aws-sam/build` folder.
-
-Test a single function by invoking it directly with a test event. An event is a JSON document that represents the input that the function receives from the event source. Test events are included in the `events` folder in this project.
-
-Run functions locally and invoke them with the `sam local invoke` command.
-
-```bash
-email-campaign$ sam local invoke HelloWorldFunction --event events/event.json
-```
-
-The SAM CLI can also emulate your application's API. Use the `sam local start-api` to run the API locally on port 3000.
-
-```bash
-email-campaign$ sam local start-api
-email-campaign$ curl http://localhost:3000/
-```
-
-The SAM CLI reads the application template to determine the API's routes and the functions that they invoke. The `Events` property on each function's definition includes the route and method for each path.
-
-```yaml
-      Events:
-        HelloWorld:
-          Type: Api
-          Properties:
-            Path: /hello
-            Method: get
-```
-
-## Add a resource to your application
-The application template uses AWS Serverless Application Model (AWS SAM) to define application resources. AWS SAM is an extension of AWS CloudFormation with a simpler syntax for configuring common serverless application resources such as functions, triggers, and APIs. For resources not included in [the SAM specification](https://github.com/awslabs/serverless-application-model/blob/master/versions/2016-10-31.md), you can use standard [AWS CloudFormation](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/aws-template-resource-type-ref.html) resource types.
-
-## Fetch, tail, and filter Lambda function logs
-
-To simplify troubleshooting, SAM CLI has a command called `sam logs`. `sam logs` lets you fetch logs generated by your deployed Lambda function from the command line. In addition to printing the logs on the terminal, this command has several nifty features to help you quickly find the bug.
-
-`NOTE`: This command works for all AWS Lambda functions; not just the ones you deploy using SAM.
-
-```bash
-email-campaign$ sam logs -n HelloWorldFunction --stack-name "email-campaign" --tail
-```
-
-You can find more information and examples about filtering Lambda function logs in the [SAM CLI Documentation](https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/serverless-sam-cli-logging.html).
-
-## Tests
-
-Tests are defined in the `tests` folder in this project. Use PIP to install the test dependencies and run tests.
-
-```bash
-email-campaign$ pip install -r tests/requirements.txt --user
-# unit test
-email-campaign$ python -m pytest tests/unit -v
-# integration test, requiring deploying the stack first.
-# Create the env variable AWS_SAM_STACK_NAME with the name of the stack we are testing
-email-campaign$ AWS_SAM_STACK_NAME="email-campaign" python -m pytest tests/integration -v
-```
-
-## Cleanup
-
-To delete the sample application that you created, use the AWS CLI. Assuming you used your project name for the stack name, you can run the following:
-
-```bash
-sam delete --stack-name "email-campaign"
-```
-
-## Resources
-
-See the [AWS SAM developer guide](https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/what-is-sam.html) for an introduction to SAM specification, the SAM CLI, and serverless application concepts.
-
-Next, you can use AWS Serverless Application Repository to deploy ready to use Apps that go beyond hello world samples and learn how authors developed their applications: [AWS Serverless Application Repository main page](https://aws.amazon.com/serverless/serverlessrepo/)
+Signed tracking requires TRACKING_SIGNING_SECRET on the worker and the same private value on Next.js. The SAM parameter ParamTrackingSigningSecret is NoEcho and requires a minimum length of 32. Use at least 32 random UTF-8 bytes. Do not place the key in a queue message, public environment variable or committed parameter override. HMAC links bind action, message, sheet, tab and target; unsigned historical clicks are rejected by the updated web app.

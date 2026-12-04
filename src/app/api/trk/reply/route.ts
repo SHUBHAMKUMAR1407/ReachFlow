@@ -22,11 +22,9 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    console.log(`[REPLY] Marking replied for emailId=${emailId}, sheetId=${sheetId}`);
     const success = await markReplied(sheetId, emailId, sheetName);
     
     if (success) {
-      console.log(`[REPLY] Successfully marked replied for emailId=${emailId}`);
       return NextResponse.json({
         success: true,
         message: 'Email marked as replied',
@@ -39,10 +37,10 @@ export async function GET(req: NextRequest) {
         { status: 500 }
       );
     }
-  } catch (error: any) {
-    console.error(`[REPLY] Error marking replied:`, error?.message || error);
+  } catch {
+    console.error('[REPLY] Reply event could not be recorded');
     return NextResponse.json(
-      { error: error?.message || 'Unknown error' },
+      { error: 'Request failed'},
       { status: 500 }
     );
   }
@@ -65,11 +63,9 @@ export async function POST(req: NextRequest) {
     }
 
     const finalSheetName = sheetName || 'Sheet1';
-    console.log(`[REPLY] Marking replied for emailId=${emailId}, sheetId=${sheetId}`);
     const success = await markReplied(sheetId, emailId, finalSheetName);
     
     if (success) {
-      console.log(`[REPLY] Successfully marked replied for emailId=${emailId}`);
       return NextResponse.json({
         success: true,
         message: 'Email marked as replied',
@@ -81,10 +77,10 @@ export async function POST(req: NextRequest) {
         { status: 500 }
       );
     }
-  } catch (error: any) {
-    console.error(`[REPLY] Error:`, error?.message || error);
+  } catch {
+    console.error('[REPLY] Reply event could not be recorded');
     return NextResponse.json(
-      { error: error?.message || 'Unknown error' },
+      { error: 'Request failed'},
       { status: 500 }
     );
   }

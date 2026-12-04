@@ -9,14 +9,10 @@ export interface ImapConfig { host: string; port: number; user: string; pass: st
 export interface Recipient { [key: string]: string; }
 
 // --- INITIAL STATE VALUES ---
-// const initialElements: AnyCanvasElement[] = [
-//   { id: "header-shape-init", type: "shape", style: { top: 0, left: 0, width: 600, height: 80, zIndex: 1, backgroundColor: "#004AAD" } },
-//   { id: "header-text-init", type: "text", content: "Your Company", style: { top: 20, left: 20, width: 560, height: 40, zIndex: 2, color: "#FFFFFF", fontSize: 32, fontWeight: "bold", textAlign: "center" } },
-// ];
 const initialHtmlContent = `<!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF--8">
+    <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>A Special Offer Just For You</title>
     <style>
@@ -46,8 +42,8 @@ const initialHtmlContent = `<!DOCTYPE html>
                     
                     <!-- Header Section -->
                     <tr>
-                        <td align="center" style="padding: 20px 0; background-color: #004AAD; color: #ffffff;">
-                            <h1 style="font-size: 32px; font-weight: bold; margin: 0;">QuickMail</h1>
+                        <td align="center" style="padding: 20px 0; background-color: #4F46E5; color: #ffffff;">
+                            <h1 style="font-size: 32px; font-weight: bold; margin: 0;">ReachFlow</h1>
                         </td>
                     </tr>
 
@@ -58,7 +54,7 @@ const initialHtmlContent = `<!DOCTYPE html>
                                 A Special Offer Just For You,!{{firstName}}
                             </h2>
                             <p style="font-size: 16px; color: #555555; line-height: 1.5; margin: 0 0 20px 0;">
-                                Thank you for your interest in the <strong>QuickMail</strong>. We've noticed you're a valued customer, and we want to offer you something special to help you get started.
+                                Thank you for your interest in the <strong>ReachFlow</strong>. We've noticed you're a valued customer, and we want to offer you something special to help you get started.
                             </p>
                             <p style="font-size: 16px; color: #555555; line-height: 1.5; margin: 0 0 30px 0;">
                                 For a limited time, use the discount code below to get an exclusive offer on your purchase.
@@ -68,7 +64,7 @@ const initialHtmlContent = `<!DOCTYPE html>
                             <table border="0" cellspacing="0" cellpadding="0" width="100%">
                                 <tr>
                                     <td align="center" style="padding: 20px; background-color: #eeeeee; border-radius: 5px;">
-                                        <span style="font-size: 22px; font-weight: bold; color: #004AAD; letter-spacing: 2px;">{{discountCode}}</span>
+                                        <span style="font-size: 22px; font-weight: bold; color: #4F46E5; letter-spacing: 2px;">{{discountCode}}</span>
                                     </td>
                                 </tr>
                             </table>
@@ -122,7 +118,7 @@ const initialEmailBlocks: EmailBlock[] = [
     content: 'Click Me!',
     link: '#',
     styles: {
-      backgroundColor: '#3b82f6',
+      backgroundColor: '#4F46E5',
       color: '#ffffff',
       padding: '12px 24px',
       borderRadius: '6px',

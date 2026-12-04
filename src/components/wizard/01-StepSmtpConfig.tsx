@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect } from 'react';
-import { useWizardStore } from '@/store/wizardStore';
+import { type ImapConfig, type SmtpConfig, useWizardStore } from '@/store/wizardStore';
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -11,6 +11,12 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Terminal, AlertCircle } from "lucide-react";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
+
+interface ConnectionTestRequest {
+  provider?: 'smtp' | 'ses';
+  smtpConfig?: SmtpConfig;
+  imapConfig?: ImapConfig;
+}
 
 export function StepSmtpConfig({ onNext }: { onNext: () => void }) {
   const { 
@@ -63,8 +69,7 @@ export function StepSmtpConfig({ onNext }: { onNext: () => void }) {
         } else {
           setImapFromEnv(false);
         }
-      } catch (error) {
-        console.error('Failed to load IMAP config:', error);
+      } catch {
         setImapFromEnv(false);
       } finally {
         setIsLoadingImapConfig(false);
@@ -92,8 +97,7 @@ export function StepSmtpConfig({ onNext }: { onNext: () => void }) {
         } else {
           setSmtpFromEnv(false);
         }
-      } catch (error) {
-        console.error('Failed to load SMTP config:', error);
+      } catch {
         setSmtpFromEnv(false);
       } finally {
         setIsLoadingSmtpConfig(false);
@@ -118,7 +122,7 @@ export function StepSmtpConfig({ onNext }: { onNext: () => void }) {
     try {
       // If IMAP is from env, send empty config (server will use env vars)
       // If manual, send the provided config
-      const requestBody: any = {};
+      const requestBody: ConnectionTestRequest = {};
       if (!imapFromEnv && imapConfig.host && imapConfig.user) {
         requestBody.imapConfig = {
           host: imapConfig.host,
@@ -165,7 +169,7 @@ export function StepSmtpConfig({ onNext }: { onNext: () => void }) {
     try {
       if (emailProvider === 'ses') {
         // For SES, verify AWS credentials and optionally test IMAP
-        const payload: any = { provider: 'ses' };
+        const payload: ConnectionTestRequest = { provider: 'ses' };
         
         // Include IMAP config only if manually provided (not from env)
         // If from env, don't send it - server will use env vars automatically
@@ -204,7 +208,7 @@ export function StepSmtpConfig({ onNext }: { onNext: () => void }) {
         }
       } else {
         // Original SMTP flow
-        const payload: any = { provider: 'smtp' };
+        const payload: ConnectionTestRequest = { provider: 'smtp' };
         
         // Only include SMTP config if not from env
         if (!smtpFromEnv && smtpConfig.host && smtpConfig.user) {
@@ -334,7 +338,7 @@ export function StepSmtpConfig({ onNext }: { onNext: () => void }) {
               </>
             ) : (
               <>
-                <p className="text-sm text-muted-foreground">Enter your email provider's SMTP credentials (Gmail, Outlook, Zoho, etc.)</p>
+                <p className="text-sm text-muted-foreground">Enter your email provider&apos;s SMTP credentials (Gmail, Outlook, Zoho, etc.)</p>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="space-y-2"><Label htmlFor="smtp-host">SMTP Server Host</Label><Input id="smtp-host" name="host" data-config-type="smtp" value={smtpConfig.host} onChange={handleInputChange} placeholder="smtp.gmail.com" /></div>
                   <div className="space-y-2"><Label htmlFor="smtp-port">Port</Label><Input id="smtp-port" name="port" data-config-type="smtp" type="number" value={smtpConfig.port} onChange={handleInputChange} placeholder="587" /></div>
@@ -390,7 +394,7 @@ export function StepSmtpConfig({ onNext }: { onNext: () => void }) {
         
         {/* IMAP Settings */}
         <div className="space-y-4 pt-4 border-t">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h3 className="font-semibold text-lg">Reply Checker Settings (IMAP) - Optional</h3>
                 <p className="text-sm text-muted-foreground">

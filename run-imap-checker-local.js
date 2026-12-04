@@ -11,9 +11,10 @@
  * Environment variables are automatically loaded from .env.local or .env files
  */
 
-const http = require('http');
-const path = require('path');
-const fs = require('fs');
+async function main() {
+const [{ default: http }, { default: https }, { default: path }, { default: fs }] = await Promise.all([
+  import('node:http'), import('node:https'), import('node:path'), import('node:fs'),
+]);
 
 // Load environment variables from .env.local or .env files
 function loadEnvFile() {
@@ -78,6 +79,11 @@ const config = {
 };
 
 // Validate configuration
+if (!process.env.CRON_SECRET_TOKEN) {
+  console.error('CRON_SECRET_TOKEN is required');
+  process.exit(1);
+}
+
 if (!config.spreadsheetId) {
   console.error('❌ Error: DEFAULT_TRACKING_SHEET_ID or SPREADSHEET_ID must be set');
   console.error('');
@@ -128,11 +134,13 @@ async function checkReplies() {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        'Authorization': `Bearer ${process.env.CRON_SECRET_TOKEN || ''}`,
         'Content-Length': Buffer.byteLength(postData),
       },
     };
 
-    const req = http.request(url, options, (res) => {
+    const transport = url.protocol === 'https:' ? https : http;
+    const req = transport.request(url, options, (res) => {
       let data = '';
 
       res.on('data', (chunk) => {
@@ -184,12 +192,17 @@ checkReplies().catch(err => {
 // Then run every intervalMinutes
 const intervalMs = config.intervalMinutes * 60 * 1000;
 setInterval(() => {
-  checkReplies().catch(err => {
-    // Error already logged in checkReplies
+  checkReplies().catch(() => {
+    // checkReplies reports failures before rejecting.
   });
 }, intervalMs);
 
 console.log(`⏰ Will check again every ${config.intervalMinutes} minutes`);
 console.log('   Press Ctrl+C to stop');
 console.log('');
+}
 
+main().catch(() => {
+  console.error('Unable to start the local IMAP checker; check configuration.');
+  process.exitCode = 1;
+});
