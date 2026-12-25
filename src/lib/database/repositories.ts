@@ -1,3 +1,4 @@
+import { contactBudget, checkBudget } from '@/lib/billing/usage';
 import 'server-only';
 import type { Prisma } from '@/generated/prisma/client';
 import type { ContactImportRecord, CampaignStatus } from '@/lib/persistence/interfaces';
@@ -17,20 +18,20 @@ export function getWorkspaceRepositories(ctx: WorkspaceContext, db: DatabaseSess
   const workspaceId = ctx.workspaceId;
   return {
     async findContact(id: string) {
-      await requirePermission(ctx, 'workspace:read', db);
+      await requirePermission(ctx, 'contacts:read', db);
       return db.contact.findUnique({ where: { workspaceId_id: { workspaceId, id } } });
     },
     async listContacts(limit = 100) {
-      await requirePermission(ctx, 'workspace:read', db);
+      await requirePermission(ctx, 'contacts:read', db);
       if (!Number.isInteger(limit) || limit < 1 || limit > 1000) throw new Error('Invalid contact limit');
       return db.contact.findMany({ where: { workspaceId }, take: limit, orderBy: { id: 'asc' } });
     },
     async findCampaign(id: string) {
-      await requirePermission(ctx, 'workspace:read', db);
+      await requirePermission(ctx, 'campaign:read', db);
       return db.campaign.findUnique({ where: { workspaceId_id: { workspaceId, id } } });
     },
     async listEmailAccounts() {
-      await requirePermission(ctx, 'workspace:read', db);
+      await requirePermission(ctx, 'account:manage', db);
       return db.emailAccount.findMany({ where: { workspaceId }, select: safeEmailAccountSelect, orderBy: { id: 'asc' } });
     },
     async upsertContact(input: ContactImportRecord) {
@@ -45,6 +46,8 @@ export function getWorkspaceRepositories(ctx: WorkspaceContext, db: DatabaseSess
       };
       const persist = async (tx: Prisma.TransactionClient) => {
         await requirePermission(ctx, 'contacts:write', tx);
+        const left = await contactBudget(tx,workspaceId);
+        if (left<1 && !await tx.contact.findUnique({where:{workspaceId_normalizedEmail:{workspaceId,normalizedEmail}},select:{id:true}})) checkBudget(left);
         const contact = await tx.contact.upsert({
           where: { workspaceId_normalizedEmail: { workspaceId, normalizedEmail } },
           create: { workspaceId, normalizedEmail, ...data }, update: data,
@@ -58,7 +61,7 @@ export function getWorkspaceRepositories(ctx: WorkspaceContext, db: DatabaseSess
       return '$transaction' in db ? db.$transaction(persist) : persist(db);
     },
     async getCampaignStatus(id: string): Promise<CampaignStatus | null> {
-      await requirePermission(ctx, 'workspace:read', db);
+      await requirePermission(ctx, 'campaign:read', db);
       const campaign = await db.campaign.findUnique({
         where: { workspaceId_id: { workspaceId, id } },
         include: { _count: { select: { recipients: true } } },

@@ -1,0 +1,11 @@
+import { Check, Fingerprint, KeyRound, LockKeyhole, ShieldCheck } from 'lucide-react';
+import { Reveal } from './Reveal';
+const protections = [
+  ['Secure authentication', 'Verified email/password accounts, revocable database sessions and optional configured Google sign-in.'],
+  ['Encrypted email credentials', 'Authenticated AES-256-GCM encryption with a key kept separate from database records.'],
+  ['Workspace-based permissions', 'Server-side membership checks and scoped relationships for owner, admin and member access.'],
+  ['Signed tracking links', 'HMAC signatures bind tracking actions and destinations to the intended delivery.'],
+  ['Unsubscribe & suppression', 'Persistent workspace suppression and expiring or revocable unsubscribe capabilities.'],
+  ['Durable background processing', 'Persistent jobs, fenced leases and bounded retries; uncertain delivery is held for review.'],
+];
+export function Security() { return <section id="security" className="rf-site-section rf-security"><div className="rf-site-container"><Reveal className="rf-security-grid"><div className="rf-security-copy"><span className="rf-site-eyebrow">A thoughtful foundation</span><h2>More connection.<br />Less compromise.</h2><p>Your outreach deserves considered safeguards, from account access to the moment a message is sent.</p><div className="rf-security-emblem" aria-hidden="true"><div className="rf-security-ring" /><span className="rf-security-lock"><ShieldCheck size={58} strokeWidth={1.2} /></span><span className="rf-security-key"><KeyRound size={20} /></span><span className="rf-security-fingerprint"><Fingerprint size={22} /></span><span className="rf-security-emblem-caption"><LockKeyhole size={12} />Built into the workflow</span></div></div><div className="rf-security-list">{protections.map(([title, text]) => <article key={title}><span><Check size={15} aria-hidden="true" /></span><div><h3>{title}</h3><p>{text}</p></div></article>)}<p className="rf-security-note">PostgreSQL-mode safeguards require correct configuration. No compliance certification, exactly-once delivery or production-readiness claim is made. Deployment review and operational hardening remain necessary.</p></div></Reveal></div></section>; }

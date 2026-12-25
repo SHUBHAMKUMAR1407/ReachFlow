@@ -50,7 +50,7 @@ export async function GET(req: NextRequest) {
         emailId,
       });
     } else {
-      console.error(`[REPLY] Failed to mark replied for emailId=${emailId}`);
+      console.error("[REPLY] Failed to mark replied for emailId=[redacted]");
       return NextResponse.json(
         { error: 'Failed to mark as replied. Check if emailId exists in sheet.' },
         { status: 500 }

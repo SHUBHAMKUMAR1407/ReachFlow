@@ -6,6 +6,8 @@ ReachFlow is a professional email campaign management and automation platform bu
 
 ## Getting started
 
+The public landing page is at `/`. The protected dashboard is at `/app`, with workspace-scoped PostgreSQL analytics and records. The existing campaign wizard lives at `/app/campaigns/new`; workspace settings are integrated at `/app/settings` (existing `/onboarding` and `/settings` remain available). The public landing-page preview remains illustrative. See [Dashboard report](DASHBOARD_REPORT.md) for implemented modules, metric definitions and mode limitations.
+
 1. Follow [Environment setup](ENVIRONMENT_SETUP.md). Copy `.env.example` only if `.env.local` does not already exist; replace placeholders privately.
 2. For user authentication, configure `AUTH_MODE=users`, `PERSISTENCE_MODE=postgres`, a dedicated local database, `AUTH_SECRET`, `AUTH_URL` and development-only authentication email capture. Run `npm ci` and `npm run db:migrate` against that local database.
 3. Run `npm run dev`, register at `/register`, verify the captured email, then sign in at `/login`. Workspace and security settings are at `/settings`. Configure mail host allowlists and deliberate scheduler operation before campaign sending.
@@ -52,11 +54,12 @@ Use Node 22.12+ in the tested Node 22 line. The project uses Next.js 16, React 1
 | `src/app/api/fetch-recipients/`, `fetch-master-campaigns/`, `sheets/meta/` | Import and metadata routes |
 | `src/app/api/smtp-config/`, `imap-config/`, `health/status/` | Configuration and health information |
 | `src/app/api/test-*/`, `generate-html/` | Diagnostics and HTML generation; inspect side effects before invocation |
-| `email-campaign/` | Separate Python SAM email worker applications and tests |
-| `aws-lambda/` | Python scheduler bridge, SAM and AWS documentation |
+| `email-campaign/` | Separate TypeScript SAM email workers and tests |
+| `aws-lambda/` | TypeScript scheduler bridge, SAM and AWS documentation |
 | `.github/workflows/cron-jobs.yml` | Optional GitHub scheduler integration |
-| `run-imap-checker-local.js`, `monitor-sqs.sh` | Local mailbox and queue utilities |
-| `tests/security.test.cjs` | Offline operator/SNS/suppression checks |
+| `run-imap-checker-local.ts`, `monitor-sqs.sh` | Local mailbox and queue utilities |
+| `test-sheet-name.ts`, `test-smtp.ts` | Live checks via `npx tsx test-sheet-name.ts` and `npx tsx test-smtp.ts` |
+| `tests/security.test.ts` | Offline operator/SNS/suppression checks |
 | `exampleMail.html` | Inert ReachFlow template using reserved example links |
 
 ## Commands and verification
@@ -71,7 +74,7 @@ npm run build
 npm start
 ```
 
-`npm start` requires a successful build. `npm run imap-checker` is a live mailbox utility, not a unit test. Python worker tests are separate. See [Project review](PROJECT_REVIEW.md#validation-record) for the recorded validation results and limitations; do not infer production readiness from a build.
+`npm start` requires a successful build. `npm run imap-checker` is a live mailbox utility, not a unit test. The offline suite includes the TypeScript Lambda tests. Run `npm run build:workers` to bundle all three handlers for Node.js 22. See [Project review](PROJECT_REVIEW.md#validation-record) for the recorded validation results and limitations; do not infer production readiness from a build.
 
 ## Guides
 

@@ -1,0 +1,24 @@
+'use client';
+import { useState, type ReactNode } from 'react';
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import { ArrowUpRight, ChevronRight, Menu, PanelLeftClose, PanelLeftOpen, Send } from 'lucide-react';
+import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { roleName, permitted } from '@/lib/auth/permissions';
+import { navigationPermissions, dashboardNavigation } from './navigation';
+import { WorkspaceSwitcher } from './WorkspaceSwitcher';
+import { UserMenu } from './UserMenu';
+import type { DashboardShellState } from '@/lib/dashboard/types';
+
+export function DashboardShell({ state, children }: { state: DashboardShellState; children: ReactNode }) {
+  const [collapsed, setCollapsed] = useState(false), [mobileOpen, setMobileOpen] = useState(false);
+  const pathname = usePathname();
+  const title = pathname === '/app/campaigns/new' ? 'New campaign' : /^\/app\/campaigns\//.test(pathname) ? 'Campaign activity' : dashboardNavigation.find(item => item.href === pathname)?.label || 'Workspace';
+  function navigation(compact: boolean) {
+    return <><Link href="/" className="rf-dash-wordmark" aria-label="ReachFlow public home"><span><Send size={20} aria-hidden="true" /></span>{!compact && <b>ReachFlow<span>.</span></b>}</Link>{compact ? <Link className="rf-dash-compact-workspace" href="/app/settings" title={`Workspace: ${state.workspaceName}`} aria-label="Workspace settings and switching">{state.workspaceName.slice(0, 1).toUpperCase()}</Link> : <WorkspaceSwitcher state={state} />}<nav aria-label="Application navigation">{['Workspace', 'Preferences'].map(group => <div className="rf-dash-nav-group" key={group}>{!compact && <p>{group}</p>}{dashboardNavigation.filter(item => item.group === group && (state.postgres ? (!["/app/team","/app/billing"].includes(item.href) || state.userMode) && permitted(state.role, navigationPermissions[item.href] ?? "workspace:read") : !["/app/team","/app/billing"].includes(item.href))).map(({ href, label, icon: Icon }) => {
+      const active = href === '/app' ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
+      return <Link key={href} href={href} title={compact ? label : undefined} aria-label={compact ? label : undefined} aria-current={active ? 'page' : undefined} onClick={() => setMobileOpen(false)} className={active ? 'is-active' : ''}><Icon size={18} aria-hidden="true" />{!compact && <span>{label}</span>}{compact && <span className="rf-dash-tooltip" aria-hidden="true">{label}</span>}</Link>;
+    })}</div>)}</nav>{!compact && <div className="rf-dash-sidebar-caption"><span className="rf-dash-caption-dot" /><p>Smarter Outreach.<br />Meaningful Connections.</p><Link href="/" aria-label="Visit ReachFlow website"><ArrowUpRight size={15} aria-hidden="true" /></Link></div>}</>;
+  }
+  return <div className={`rf-dashboard-app ${collapsed ? 'is-collapsed' : ''}`}><a href="#dashboard-content" className="rf-dash-skip">Skip to workspace content</a><aside className="rf-dash-sidebar">{navigation(collapsed)}<button className="rf-dash-collapse" onClick={() => setCollapsed(!collapsed)} aria-expanded={!collapsed} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}>{collapsed ? <PanelLeftOpen size={17} /> : <><PanelLeftClose size={17} /><span>Collapse sidebar</span></>}</button></aside><div className="rf-dash-body"><header className="rf-dash-topbar"><div className="rf-dash-header-start"><Dialog open={mobileOpen} onOpenChange={setMobileOpen}><DialogTrigger asChild><button className="rf-dash-mobile-trigger" aria-label="Open workspace navigation"><Menu size={21} /></button></DialogTrigger><DialogContent className="rf-dash-mobile-drawer"><DialogTitle className="sr-only">Workspace navigation</DialogTitle><DialogDescription className="sr-only">Choose a workspace or application page.</DialogDescription>{navigation(false)}</DialogContent></Dialog><div><nav aria-label="Breadcrumb" className="rf-dash-breadcrumb"><Link href="/app">Workspace</Link><ChevronRight size={11} aria-hidden="true" /><span aria-current="page">{title}</span></nav><p className="rf-dash-header-title">{state.workspaceName}</p></div></div><div className="rf-dash-header-end"><span className="rf-dash-role">{state.postgres ? roleName(state.role) : 'Sheets mode'}</span><UserMenu state={state} /></div></header><main id="dashboard-content" tabIndex={-1} className="rf-dash-content" key={state.workspaceId || 'operator'}>{!state.postgres && <div className="rf-dash-notice">Legacy Sheets mode is active. The campaign wizard remains available; PostgreSQL analytics and records are not loaded or simulated.</div>}{children}</main><footer className="rf-dash-footer">ReachFlow <span>Smarter Outreach. Meaningful Connections.</span></footer></div></div>;
+}

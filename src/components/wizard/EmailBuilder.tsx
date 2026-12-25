@@ -1,4 +1,5 @@
 import React, { useState, useCallback } from 'react';
+import { SafeRichText } from './SafeRichText';
 import { useWizardStore } from '@/store/wizardStore';
 import { EmailBlock } from '@/lib/types'; // Import from shared location
 import { DndContext, closestCenter, KeyboardSensor, PointerSensor, useSensor, useSensors, DragEndEvent, useDraggable, DragOverlay, DragStartEvent } from '@dnd-kit/core';
@@ -543,12 +544,12 @@ const EmailBuilder: React.FC = () => {
                               : 'hover:ring-1 hover:ring-gray-300'
                             }`}
                         >
-                          {block.type === 'text' && <div style={block.styles} dangerouslySetInnerHTML={{ __html: (block.content as string).replace(/\n/g, '<br>') }} />}
+                          {block.type === 'text' && <SafeRichText style={block.styles} value={String(block.content)} />}
                           {block.type === 'image' && <div style={{ textAlign: 'center', padding: block.styles.padding }}>
                             {/* eslint-disable-next-line @next/next/no-img-element */}
                             <img src={block.content as string} alt="Email Image" style={{ ...block.styles, maxWidth: '100%', height: 'auto' }} />
                           </div>}
-                          {block.type === 'button' && <div style={{ textAlign: 'center', padding: '20px' }}><a href={block.link || '#'} style={{ ...block.styles, textDecoration: 'none', display: 'inline-block' }}>{block.content as string}</a></div>}
+                          {block.type === 'button' && <div style={{ textAlign: 'center', padding: '20px' }}><span style={{ ...block.styles, textDecoration: 'none', display: 'inline-block' }}>{block.content as string}</span></div>}
                           {block.type === 'divider' && <hr style={block.styles} />}
                           {block.type === 'columns' && <div style={{ display: 'flex', gap: '10px', padding: '10px' }}><div style={{ flex: 1, border: '1px dashed #ccc', padding: '10px' }}>{(block.content as { left: string; right: string }).left}</div><div style={{ flex: 1, border: '1px dashed #ccc', padding: '10px' }}>{(block.content as { left: string; right: string }).right}</div></div>}
                           {block.type === 'social' && <div style={{ textAlign: 'center', padding: '20px', display: 'flex', justifyContent: 'center', gap: '10px' }}>{(block.content as string[]).map(s => <Share2 key={s} />)}</div>}

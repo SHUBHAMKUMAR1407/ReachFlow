@@ -11,7 +11,7 @@ const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY!);
 export async function POST(req: Request) {
   try {
     if (getAuthMode() === 'users') {
-      const context = await getRequestWorkspaceContext(req.headers, 'campaign:send');
+      const context = await getRequestWorkspaceContext(req.headers, 'campaign:write');
       if (!await consumeAuthLimit('gemini-generation', context.workspaceId, 20, 3600)) return NextResponse.json({ error: 'Generation limit reached. Try again later.' }, { status: 429 });
     }
     const { prompt } = await req.json();

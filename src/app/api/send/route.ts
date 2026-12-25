@@ -18,6 +18,8 @@ interface SmtpConfig {
 }
 
 interface RequestBody {
+  emailAccountId?:string;
+  consent?:boolean;
   smtpConfig?: SmtpConfig;
   recipients: Recipient[];
   subject: string;
@@ -63,6 +65,7 @@ function parseRequestBody(value: unknown): RequestBody {
     smtpConfig = { host: smtp.host, port: smtp.port, user: smtp.user, pass: smtp.pass };
   }
   return {
+    consent:value.consent===true, emailAccountId:typeof value.emailAccountId==='string'?value.emailAccountId:undefined,
     subject: value.subject, htmlContent: value.htmlContent, recipients, smtpConfig,
     spreadsheetId: optionalString(value.spreadsheetId), sheetName: optionalString(value.sheetName),
     masterSpreadsheetId: optionalString(value.masterSpreadsheetId), masterSheetName: optionalString(value.masterSheetName),
@@ -162,7 +165,7 @@ async function sendEmailsSynchronously(
                 deliveredAt: new Date().toISOString()
               }, recipientSheetName);
             } catch {
-              console.warn(`[Send] Failed to update recipient fields for ${to}:`);
+              console.warn("[Send] Failed to update recipient fields for [redacted]:");
             }
           }
         } else {
@@ -176,7 +179,7 @@ async function sendEmailsSynchronously(
                 status: 'Failed'
               }, recipientSheetName);
             } catch {
-              console.warn(`[Send] Failed to update status for ${to}:`);
+              console.warn("[Send] Failed to update status for [redacted]:");
             }
           }
         }

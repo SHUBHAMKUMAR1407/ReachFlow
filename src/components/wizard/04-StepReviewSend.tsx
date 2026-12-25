@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from 'react';
+import { previewDocument } from '@/lib/email-preview';
 import { type Recipient, type SmtpConfig, useWizardStore } from '@/store/wizardStore';
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,6 +15,8 @@ import { generateHtmlFromBlocks } from '../../lib/blockToHtml';
 
 
 interface SendRequest {
+    emailAccountId?:string;
+    consent?:boolean;
     recipients: Recipient[];
     subject: string;
     htmlContent: string;
@@ -32,7 +35,8 @@ interface DeliveryHealth {
     webhookEndpoint?: string;
 }
 
-export function StepReviewSend({ onBack }: { onBack: () => void }) {
+export function StepReviewSend({ onBack,sender }: { onBack: () => void;sender?:{id:string;fromEmail:string} }) {
+    const [authorised,setAuthorised]=useState(false);
     const {
         smtpConfig, imapConfig, subject,
         emailBlocks, htmlContent, editorMode, googleSheetId,
@@ -89,7 +93,7 @@ export function StepReviewSend({ onBack }: { onBack: () => void }) {
 
             // Only send smtpConfig if using SMTP provider
             if (emailProvider === 'smtp') {
-                payload.smtpConfig = smtpConfig;
+                if(!sender)payload.smtpConfig = smtpConfig;
             }
 
             const response = await fetch('/api/send', {
@@ -121,6 +125,7 @@ export function StepReviewSend({ onBack }: { onBack: () => void }) {
     };
 
     const launchCampaign = async () => {
+        if(sender && !authorised)return;
         setIsSending(true);
         toast.loading("Queueing campaign...");
 
@@ -129,7 +134,7 @@ export function StepReviewSend({ onBack }: { onBack: () => void }) {
             // Master spreadsheet is only for cron jobs, not for launching campaigns
             const trackingSpreadsheetId = googleSheetId;
             
-            if (!trackingSpreadsheetId && persistenceMode !== 'postgres') {
+            if (!sender && !trackingSpreadsheetId && persistenceMode !== 'postgres') {
                 throw new Error(
                     useMasterSpreadsheet 
                         ? 'Please enter the Current Campaign Tracking Spreadsheet ID in Step 2'
@@ -149,6 +154,7 @@ export function StepReviewSend({ onBack }: { onBack: () => void }) {
                 sheetName: googleSheetTab || undefined,
             };
 
+            if(sender){payload.emailAccountId=sender.id;payload.consent=authorised;}
             // Include master spreadsheet info if using master spreadsheet mode
             if (useMasterSpreadsheet && masterSpreadsheetId) {
                 payload.masterSpreadsheetId = masterSpreadsheetId;
@@ -157,7 +163,7 @@ export function StepReviewSend({ onBack }: { onBack: () => void }) {
 
             // Only include SMTP config when using SMTP provider
             if (emailProvider === 'smtp') {
-                payload.smtpConfig = smtpConfig;
+                if(!sender)payload.smtpConfig = smtpConfig;
             }
 
             const response = await fetch('/api/send', {
@@ -314,7 +320,7 @@ export function StepReviewSend({ onBack }: { onBack: () => void }) {
 
                 <div className="pt-4 border-t">
                     <Label>Final Email Preview</Label>
-                    <iframe srcDoc={finalHtmlToSend} title="Final Preview" className="w-full h-80 border rounded-md bg-white" />
+                    <iframe sandbox="" referrerPolicy="no-referrer" srcDoc={previewDocument(finalHtmlToSend)} title="Final Preview" className="w-full h-80 border rounded-md bg-white" />
                 </div>
 
                 <div className="space-y-2 pt-4 border-t">
@@ -358,7 +364,7 @@ export function StepReviewSend({ onBack }: { onBack: () => void }) {
                             onChange={(e) => setTestEmail(e.target.value)} 
                             disabled={isSending} 
                         />
-                        <Button onClick={sendTestEmail} disabled={isSending}>
+                        <Button onClick={sendTestEmail} disabled={isSending||!!sender} title={sender?'Use the offline preview in the campaign composer':undefined}>
                             <Loader2 className={`mr-2 h-4 w-4 animate-spin ${!isSending && 'hidden'}`} />
                             Send Test
                         </Button>
@@ -374,11 +380,12 @@ export function StepReviewSend({ onBack }: { onBack: () => void }) {
                         }
                     </p>
                     
+                    {sender&&<label className="rf-manage-check"><input type="checkbox" checked={authorised} onChange={e=>setAuthorised(e.target.checked)}/>I confirm every recipient has given consent for this campaign from {sender.fromEmail}.</label>}
                     <Button 
                         size="lg" 
                         className="w-full" 
                         onClick={launchCampaign} 
-                        disabled={isSending}
+                        disabled={isSending||!!sender&&!authorised}
                     >
                         <Loader2 className={`mr-2 h-4 w-4 animate-spin ${!isSending && 'hidden'}`} /> 
                         {isSending ? 'Processing...' : 'Launch Campaign'}

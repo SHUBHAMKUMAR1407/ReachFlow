@@ -1,3 +1,4 @@
+import { boundedText } from '@/lib/auth/body';
 import { timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { getPersistenceMode } from '@/lib/database/config';
@@ -14,7 +15,9 @@ export async function POST(request: Request) {
   }
   try {
     if (getPersistenceMode() !== 'postgres') return NextResponse.json({ error: 'Database worker unavailable' }, { status: 503 });
-    const body: unknown = await request.json();
+    const raw = await boundedText(request, 4096);
+    if (raw === null) return NextResponse.json({ error: 'Request too large' }, { status: 413 });
+    const body: unknown = JSON.parse(raw);
     if (!body || typeof body !== 'object' || !('jobId' in body) || typeof body.jobId !== 'string' || !isUuid(body.jobId)) {
       return NextResponse.json({ error: 'Invalid job identifier' }, { status: 400 });
     }

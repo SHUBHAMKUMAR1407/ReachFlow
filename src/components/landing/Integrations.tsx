@@ -1,0 +1,11 @@
+import { Cloud, Database, Inbox, Mail, Network, Sparkles } from 'lucide-react';
+import { Reveal } from './Reveal';
+const integrations = [
+  { name: 'SMTP', icon: Mail, category: 'Email delivery', text: 'Send through a configured SMTP account. User-mode hosts need the deployment allowlist.' },
+  { name: 'AWS SES', icon: Cloud, category: 'Email delivery', text: 'Deliver through SES with an approved sender. Tenant identities require administrator provisioning.' },
+  { name: 'AWS SQS', icon: Network, category: 'Background processing', text: 'Dispatch persistent job IDs to workers, with database-backed leases and retry safeguards.' },
+  { name: 'Google Sheets', icon: Database, category: 'Import & compatibility', text: 'Retain operator-mode import and tracking workflows, plus explicit import/export adapters. Shared Sheets is isolated from registered users.' },
+  { name: 'Google Gemini', icon: Sparkles, category: 'Content assistance', text: 'Generate email HTML and optional follow-up content when a server-side API key is configured.' },
+  { name: 'IMAP', icon: Inbox, category: 'Reply detection', text: 'Scan a configured mailbox for replies. The existing scheduled mailbox binding is single-workspace.' },
+];
+export function Integrations() { return <section id="integrations" className="rf-site-section rf-integrations"><div className="rf-site-container"><Reveal><div className="rf-section-heading rf-section-heading-centered"><span className="rf-site-eyebrow">Connected by design</span><h2>Your tools.<br />A more connected flow.</h2><p>Keep the providers and workflows that make sense for you.</p></div><div className="rf-integration-grid">{integrations.map(({ name, icon: Icon, category, text }, index) => <article key={name}><div className="rf-integration-top"><span className={`rf-integration-icon rf-integration-icon-${index}`}><Icon size={23} aria-hidden="true" /></span><span>Configuration required</span></div><h3>{name}</h3><small>{category}</small><p>{text}</p></article>)}</div><p className="rf-section-note">Integration support describes source capabilities. Live services are not preconfigured or verified; credentials, provider accounts and deliberate deployment setup are required.</p></Reveal></div></section>; }

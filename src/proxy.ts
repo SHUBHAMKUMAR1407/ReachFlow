@@ -8,14 +8,21 @@ function equal(a: string, b: string) {
   return left.length === right.length && timingSafeEqual(left, right);
 }
 
-/** Temporary single-operator access control; replace with tenant auth in a later phase. */
+/** Mutually exclusive user-session and legacy operator access controls. */
 export async function proxy(request: NextRequest) {
   const path = request.nextUrl.pathname;
+  // Readiness checks its own dedicated secret. Neither probe accepts mutations.
+  if (['/api/health/live','/api/health/ready'].includes(path) && ['GET','HEAD'].includes(request.method)) return NextResponse.next();
+  // Marketing is public; the dashboard and campaign wizard stay protected.
+  if (['/', '/pricing', '/reachflow.svg', '/apple-touch-icon.png'].includes(path) && ['GET', 'HEAD'].includes(request.method)) return NextResponse.next();
+  if (path==='/api/billing/webhook' && request.method==='POST') return NextResponse.next();
   if (['/api/trk/open', '/api/trk/click', '/api/trk/unsubscribe', '/api/internal/email-jobs/process'].includes(path) || path.startsWith('/api/ses/') || path.startsWith('/api/cron/')) {
     return NextResponse.next(); // These endpoints enforce their own webhook/cron contracts.
   }
   try {
     if (getAuthMode() === 'users') {
+      // Google navigates cross-site. The callback checks the live session, membership and single-use PKCE state.
+      if (path === '/api/gmail/callback' && request.method === 'GET') return NextResponse.next();
       if (['/login', '/register', '/forgot-password', '/reset-password', '/verify-email'].includes(path) || path.startsWith('/api/auth/')) return NextResponse.next();
       const { requireUserSession } = await import('@/lib/auth/context');
       let session;
@@ -26,8 +33,8 @@ export async function proxy(request: NextRequest) {
         const site = request.headers.get('sec-fetch-site');
         const origin = request.headers.get('origin');
         if ((site && !['same-origin', 'none'].includes(site)) || (!['GET', 'HEAD', 'OPTIONS'].includes(request.method) && origin !== new URL(process.env.AUTH_URL || '').origin)) return new NextResponse('Untrusted request origin', { status: 403 });
-        const allowed = ['/api/send', '/api/workspaces', '/api/account', '/api/generate-html', '/api/smtp-config', '/api/imap-config', '/api/test-all-connections'].includes(path) || /^\/api\/campaign\/[0-9a-f-]+\/status$/i.test(path);
-        if (!allowed) return NextResponse.json({ error: 'Legacy integration is unavailable in user mode' }, { status: 403 });
+        const allowed = (path === '/api/gmail/connect' && request.method === 'POST') || ['/api/billing', '/api/send', '/api/workspaces', '/api/account', '/api/generate-html', '/api/smtp-config', '/api/imap-config', '/api/test-all-connections', '/api/dashboard/contacts'].includes(path) || /^\/api\/campaign\/[0-9a-f-]+\/status$/i.test(path);
+        if (!allowed && !/^\/api\/manage\/(campaigns|contacts|lists|templates|automation|inbox|suppression|composer|activity|accounts|analytics|campaign-report)$/.test(path)) return NextResponse.json({ error: 'Legacy integration is unavailable in user mode' }, { status: 403 });
         if (path === '/api/smtp-config') return NextResponse.json({ configured: false, persistenceMode: 'postgres', provider: 'smtp' });
         if (path === '/api/imap-config') return NextResponse.json({ configured: false });
       }

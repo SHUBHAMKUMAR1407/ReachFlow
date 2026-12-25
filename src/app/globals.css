@@ -1,13 +1,9 @@
 @import "tailwindcss";
-
-.rf-auth-input { width: 100%; border: 1px solid #cbd5e1; border-radius: .6rem; background: #fff; padding: .75rem; font-size: .875rem; transition: border-color .15s, box-shadow .15s; }
-.rf-auth-input:focus-visible { outline: 2px solid #4F46E5; outline-offset: 2px; }
-.rf-auth-button { display: flex; width: 100%; align-items: center; justify-content: center; gap: .6rem; border-radius: .6rem; background: #4F46E5; color: #fff; padding: .8rem 1rem; font-size: .875rem; font-weight: 600; transition: background-color .15s; }
-.rf-auth-button:hover { background: #4338ca; }
-.rf-auth-button:focus-visible { outline: 2px solid #8B5CF6; outline-offset: 3px; }
-.rf-auth-button:disabled { opacity: .6; cursor: wait; }
-@media (prefers-reduced-motion: reduce) { .rf-auth-input, .rf-auth-button { transition: none; } }
 @import "tw-animate-css";
+@import "./auth.css";
+@import "./landing.css";
+@import "./dashboard.css";
+@import "./management.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -168,3 +164,7 @@ body { background-image: radial-gradient(ellipse at 95% 0%, #EDE9FE 0%, transpar
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
+
+/* Preserve a distinct keyboard focus target across dashboard and public routes. */
+:where(a,button,summary,select,input,textarea,[tabindex]):focus-visible{outline:3px solid #7664f0;outline-offset:3px}
+@media(prefers-reduced-motion:reduce){html:focus-within{scroll-behavior:auto}html *:not([role=progressbar]){transition-duration:0s!important;animation-iteration-count:1!important;animation-duration:0.01ms!important}}

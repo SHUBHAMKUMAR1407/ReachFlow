@@ -74,11 +74,11 @@ export async function handleSubscriptionConfirmation(message: SnsMessage): Promi
       console.log('[SNS] Subscription confirmed successfully');
       return true;
     } else {
-      console.error('[SNS] Failed to confirm subscription:', response.status);
+      console.error("[SNS] Failed to confirm subscription:");
       return false;
     }
-  } catch (error) {
-    console.error('[SNS] Error confirming subscription:', error);
+  } catch {
+    console.error("[SNS] Error confirming subscription:");
     return false;
   }
 }

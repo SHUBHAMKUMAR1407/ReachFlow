@@ -1,3 +1,4 @@
+import { approvedFixture } from './fixtures';
 ﻿import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { randomUUID } from 'node:crypto';
@@ -17,6 +18,8 @@ test('reply committed while admission waits on the email lock stops a follow-up'
   const ctx = await requireWorkspaceMembership(user.id, workspace.id, 'campaign:send', db);
   const campaign = await createDatabaseCampaign(ctx, { subject: 'Test', htmlContent: '<p>Test</p>', provider: 'smtp', fromEmail: 'sender@example.invalid',
     smtpConfig: { host: 'smtp.example.invalid', user: 'sender@example.invalid', pass: 'fixture', port: 587 }, recipients: [{ email: 'reply-race@example.invalid' }] }, randomUUID());
+  const sender=await db.campaign.findUniqueOrThrow({where:{id:campaign.campaignId}});
+  await approvedFixture(db,workspace.id,sender.emailAccountId!);
   const job = await db.emailJob.findUniqueOrThrow({ where: { id: campaign.jobIds[0] } });
   await db.followUpRule.create({ data: { workspaceId: workspace.id, campaignId: campaign.campaignId, stepKey: 'follow-up', delaySeconds: 0, stopOnReply: true } });
   await db.emailJob.update({ where: { id: job.id }, data: { stepKey: 'follow-up' } });

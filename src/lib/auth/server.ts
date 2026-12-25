@@ -1,3 +1,4 @@
+import { googleSetup } from '@/lib/google/config';
 import 'server-only';
 import { betterAuth } from 'better-auth/minimal';
 import { prismaAdapter } from 'better-auth/adapters/prisma';
@@ -11,7 +12,7 @@ export function createReachFlowAuth(database: PrismaClient, send: AuthMailTransp
   const url = new URL(process.env.AUTH_URL || '');
   if (!secret || secret.length < 32 || url.username || url.password || url.pathname !== '/' || url.search || url.hash ||
       (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname)))) throw new Error('Configure secure authentication');
-  const google = process.env.AUTH_GOOGLE_ID && process.env.AUTH_GOOGLE_SECRET;
+  const google = googleSetup().configured;
   if (send === sendAuthMail) {
     const transport = process.env.AUTH_EMAIL_TRANSPORT;
     if (transport !== 'smtp' && !(transport === 'capture' && process.env.NODE_ENV === 'development')) throw new Error('Configure transactional authentication mail');
@@ -49,8 +50,9 @@ export function createReachFlowAuth(database: PrismaClient, send: AuthMailTransp
         await send({ to: user.email, subject: 'Verify your ReachFlow email', url: link.toString() });
       },
     },
-    socialProviders: google ? { google: { clientId: process.env.AUTH_GOOGLE_ID!, clientSecret: process.env.AUTH_GOOGLE_SECRET!,
+    socialProviders: google ? { google: { clientId: process.env.AUTH_GOOGLE_ID!.trim(), clientSecret: process.env.AUTH_GOOGLE_SECRET!.trim(),
       prompt: 'select_account',
+      accessType: 'online',
     } } : {},
     // HTTP entry points use the atomic application limiter, including account buckets.
     rateLimit: { enabled: false },
@@ -58,7 +60,7 @@ export function createReachFlowAuth(database: PrismaClient, send: AuthMailTransp
     databaseHooks: {
       user: { create: { after: async user => { await ensurePersonalWorkspace(user.id, database); } } },
       session: { create: { before: async session => {
-        const member = await database.workspaceMember.findFirst({ where: { userId: session.userId }, orderBy: { createdAt: 'asc' } });
+        const member = await database.workspaceMember.findFirst({ where: { userId: session.userId, deactivatedAt: null, workspace: { deletedAt: null } }, orderBy: { createdAt: 'asc' } });
         return { data: { ...session, activeWorkspaceId: member?.workspaceId } };
       } } },
     },

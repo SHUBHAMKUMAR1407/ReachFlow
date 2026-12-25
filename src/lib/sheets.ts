@@ -3,7 +3,7 @@ import { normalizeSpreadsheetId } from '@/lib/input-validation';
 // lib/sheets.ts
 // Utility functions for Google Sheets tracking updates
 
-import { google, sheets_v4 } from 'googleapis';
+import { auth as googleAuth, sheets, type sheets_v4 } from 'googleapis/build/src/apis/sheets';
 import fs from 'node:fs';
 export type SheetRecipient = Record<string, string>;
 
@@ -32,8 +32,7 @@ export const SHEET_COLUMNS = {
 } as const;
 
 // Initialize Google Sheets API client
-export function getSheetsClient() {
-  const fromFile = process.env.GOOGLE_SERVICE_ACCOUNT_KEY_FILE;
+export function getSheetsClient(fromFile = process.env.GOOGLE_SERVICE_ACCOUNT_KEY_FILE) {
   const fromB64 = process.env.GOOGLE_SERVICE_ACCOUNT_KEY_BASE64;
   const fromInline = process.env.GOOGLE_SERVICE_ACCOUNT_KEY;
 
@@ -67,12 +66,12 @@ export function getSheetsClient() {
   if (credentials.private_key && typeof credentials.private_key === 'string') {
     credentials.private_key = credentials.private_key.replace(/\\n/g, '\n');
   }
-  const auth = new google.auth.GoogleAuth({
+  const auth = new googleAuth.GoogleAuth({
     credentials,
     scopes: ['https://www.googleapis.com/auth/spreadsheets']
   });
   
-  return google.sheets({ version: 'v4', auth });
+  return sheets({ version: 'v4', auth });
 }
 
 /**
@@ -219,7 +218,7 @@ export async function updateMasterSpreadsheetStatus(
     const sheetNameUsed = titles.includes(masterSheetName) ? masterSheetName : titles[0];
     const escapedSheetName = escapeSheetName(sheetNameUsed);
     
-    console.log(`[Master Spreadsheet] Updating status on sheet: "${sheetNameUsed}" (requested: "${masterSheetName}")`);
+    console.log("[Master Spreadsheet] Updating status on sheet: \"[redacted]\" (requested: \"[redacted]\")");
     
     // Read headers to find column indices
     const headerResp = await sheets.spreadsheets.values.get({
@@ -267,7 +266,7 @@ export async function updateMasterSpreadsheetStatus(
       }
     });
     
-    console.log(`[Master Spreadsheet] Updated status for row ${rowIndex}`);
+    console.log("[Master Spreadsheet] Updated status for row [redacted]");
     return true;
   } catch {
     console.error('[Master Spreadsheet] Error updating status:');
@@ -318,7 +317,7 @@ export async function getActiveCampaigns(
   const escapedSheetName = sheetNameUsed.includes("'") ? sheetNameUsed.replace(/'/g, "''") : sheetNameUsed;
   const range = `'${escapedSheetName}'!A:ZZ`; // Read up to column ZZ to ensure we get all rows
   
-  console.log(`[Master Spreadsheet] Reading from range: ${range}`);
+  console.log("[Master Spreadsheet] Reading from range: [redacted]");
   const resp = await sheets.spreadsheets.values.get({
     spreadsheetId: normalizeSpreadsheetId(masterSpreadsheetId),
     range: range,
@@ -326,13 +325,13 @@ export async function getActiveCampaigns(
   });
   
   const rows = resp.data.values || [];
-  console.log(`[Master Spreadsheet] Found ${rows.length} total rows (including header)`);
+  console.log("[Master Spreadsheet] Found [redacted] total rows (including header)");
   
   
   if (!rows.length) throw new Error('Master sheet is empty');
   
   const headers = rows[0] as string[];
-  console.log(`[Master Spreadsheet] Headers: ${headers.join(', ')}`);
+  console.log("[Master Spreadsheet] Headers: [redacted]");
   
   const campaigns: CampaignConfig[] = [];
   
@@ -359,7 +358,7 @@ export async function getActiveCampaigns(
     : findColumnIndex('last processed');
   const errorCol = findColumnIndex('error');
   
-  console.log(`[Master Spreadsheet] Column indices - spreadsheetId: ${spreadsheetIdCol}, sheetName: ${sheetNameCol}, active: ${activeCol}, type: ${typeCol}, campaignName: ${campaignNameCol}`);
+  console.log("[Master Spreadsheet] Column indices - spreadsheetId: [redacted], sheetName: [redacted], active: [redacted], type: [redacted], campaignName: [redacted]");
   
   if (spreadsheetIdCol === -1) {
     throw new Error('Master sheet must have a "spreadsheetId" or "Spreadsheet ID" column');
@@ -376,10 +375,10 @@ export async function getActiveCampaigns(
     
     const spreadsheetId = row[spreadsheetIdCol]?.toString().trim();
     
-    console.log(`[Master Spreadsheet] Row ${i + 1}: spreadsheetId="${spreadsheetId}"`);
+    console.log("[Master Spreadsheet] Row [redacted]: spreadsheetId=\"[redacted]\"");
     
     if (!spreadsheetId) {
-      console.log(`[Master Spreadsheet] Row ${i + 1}: Skipping - no spreadsheetId`);
+      console.log("[Master Spreadsheet] Row [redacted]: Skipping - no spreadsheetId");
       continue; // Skip rows without spreadsheetId
     }
     
@@ -387,10 +386,10 @@ export async function getActiveCampaigns(
     const activeValue = activeCol >= 0 && row[activeCol] ? row[activeCol].toString().trim().toUpperCase() : '';
     const isActive = activeValue === 'TRUE' || activeValue === 'YES' || activeValue === '1' || activeValue === '';
     
-    console.log(`[Master Spreadsheet] Row ${i + 1}: active value="${activeValue}", isActive=${isActive}`);
+    console.log("[Master Spreadsheet] Row [redacted]: active value=\"[redacted]\", isActive=[redacted]");
     
     if (!isActive) {
-      console.log(`[Master Spreadsheet] Row ${i + 1}: Skipping - inactive`);
+      console.log("[Master Spreadsheet] Row [redacted]: Skipping - inactive");
       continue; // Skip inactive campaigns
     }
     
@@ -401,7 +400,7 @@ export async function getActiveCampaigns(
     // Filter by type if specified
     if (filterType) {
       if (campaignType && campaignType !== 'BOTH' && campaignType !== filterType) {
-        console.log(`[Master Spreadsheet] Row ${i + 1}: Skipping - type "${campaignType}" doesn't match filter "${filterType}"`);
+        console.log("[Master Spreadsheet] Row [redacted]: Skipping - type \"[redacted]\" doesn't match filter \"[redacted]\"");
         continue;
       }
       // If type is BOTH or undefined, include it for any filterType
@@ -426,11 +425,11 @@ export async function getActiveCampaigns(
       }
     });
     
-    console.log(`[Master Spreadsheet] Row ${i + 1}: Added campaign - name="${campaign.campaignName || 'N/A'}", spreadsheetId="${campaign.spreadsheetId}", type="${campaign.type || 'N/A'}", sheetName="${campaign.sheetName || 'undefined'}"`);
+    console.log("[Master Spreadsheet] Row [redacted]: Added campaign - name=\"[redacted]\", spreadsheetId=\"[redacted]\", type=\"[redacted]\", sheetName=\"[redacted]\"");
     campaigns.push(campaign);
   }
   
-  console.log(`[Master Spreadsheet] Total active campaigns found: ${campaigns.length}`);
+  console.log("[Master Spreadsheet] Total active campaigns found: [redacted]");
   return campaigns;
 }
 
@@ -460,10 +459,10 @@ export async function findRowByEmailId(
     
     return rowIndex >= 0 ? rowIndex + 1 : null; // Convert to 1-indexed
   } catch (error: unknown) {
-    console.error(`[Sheets] Error finding row by emailId=${emailId} in sheet=${sheetName}:`, errorDetails(error).message || error);
+    console.error("[Sheets] Error finding row by emailId=[redacted] in sheet=[redacted]:");
     // Check if it's a 404 error (sheet not found)
     if (errorDetails(error).code === 404 || errorDetails(error).responseStatus === 404) {
-      console.error(`[Sheets] Sheet "${sheetName}" not found in spreadsheet ${spreadsheetId}. Check if the sheet name is correct.`);
+      console.error("[Sheets] Sheet \"[redacted]\" not found in spreadsheet [redacted]. Check if the sheet name is correct.");
     }
     return null;
   }
@@ -483,7 +482,7 @@ export async function findRowByEmail(
     const escapedSheetName = escapeSheetName(sheetName);
     const normalizedSearchEmail = email.trim().toLowerCase();
     
-    console.log(`[Sheets] Searching for email="${normalizedSearchEmail}" in sheet="${sheetName}" (escaped: "${escapedSheetName}")`);
+    console.log("[Sheets] Searching for email=\"[redacted]\" in sheet=\"[redacted]\" (escaped: \"[redacted]\")");
     
     const response = await sheets.spreadsheets.values.get({
       spreadsheetId: normalizeSpreadsheetId(spreadsheetId),
@@ -491,47 +490,28 @@ export async function findRowByEmail(
     });
     const rows = response.data.values || [];
     
-    console.log(`[Sheets] Found ${rows.length} rows in email column. Checking for match...`);
+    console.log("[Sheets] Found [redacted] rows in email column. Checking for match...");
     
-    // Log first few emails for debugging
-    if (rows.length > 0) {
-      const sampleEmails = rows.slice(0, 5).map((row, i) => {
-        const rowEmail = (row[0] || '').toString().trim().toLowerCase();
-        const match = rowEmail === normalizedSearchEmail ? ' ✅ MATCH' : '';
-        return `Row ${i + 1}: "${rowEmail}"${match}`;
-      });
-      console.log(`[Sheets] Sample emails in sheet: ${sampleEmails.join(', ')}`);
-    }
     
     const rowIndex = rows.findIndex((row) => {
       const rowEmail = (row[0] || '').toString().trim().toLowerCase();
       const matches = rowEmail === normalizedSearchEmail;
       if (matches) {
-        console.log(`[Sheets] ✅ Found match at row ${rows.indexOf(row) + 1}: "${rowEmail}" === "${normalizedSearchEmail}"`);
+        console.log("[Sheets] ✅ Found match at row [redacted]: \"[redacted]\" === \"[redacted]\"");
       }
       return matches;
     });
     
     const result = rowIndex >= 0 ? rowIndex + 1 : null;
     if (!result) {
-      console.log(`[Sheets] ❌ No match found for email="${normalizedSearchEmail}"`);
-      // Show all emails for debugging
-      const allEmails = rows.map((row, i) => `Row ${i + 1}: "${(row[0] || '').toString().trim().toLowerCase()}"`).slice(0, 10);
-      console.log(`[Sheets] All emails in sheet (first 10): ${allEmails.join(', ')}`);
+      console.log("[Sheets] ❌ No match found for email=\"[redacted]\"");
     }
     
     return result;
   } catch (error: unknown) {
-    console.error(`[Sheets] Error finding row by email=${email} in sheet=${sheetName}:`, errorDetails(error).message || error);
+    console.error("[Sheets] Error finding row by email=[redacted] in sheet=[redacted]:");
     if (errorDetails(error).code === 404 || errorDetails(error).responseStatus === 404) {
-      console.error(`[Sheets] Sheet "${sheetName}" not found in spreadsheet ${spreadsheetId}. Check if the sheet name is correct.`);
-      // Try to list available sheets
-      try {
-        const availableSheets = await getSpreadsheetTitles(spreadsheetId);
-        console.error(`[Sheets] Available sheets: ${availableSheets.join(', ')}`);
-      } catch {
-        console.error(`[Sheets] Could not list available sheets:`);
-      }
+      console.error("[Sheets] Sheet \"[redacted]\" not found in spreadsheet [redacted]. Check if the sheet name is correct.");
     }
     return null;
   }
@@ -550,7 +530,7 @@ export async function updateCellByEmailId(
   try {
     const rowNum = await findRowByEmailId(spreadsheetId, emailId, sheetName);
     if (!rowNum) {
-      console.warn(`[Sheets] No row found for emailId=${emailId}`);
+      console.warn("[Sheets] No row found for emailId=[redacted]");
       return false;
     }
     
@@ -568,7 +548,7 @@ export async function updateCellByEmailId(
       }
     });
     
-    console.log(`[Sheets] Updated ${column}=${value} for emailId=${emailId} at row ${rowNum}`);
+    console.log("[Sheets] Updated [redacted]=[redacted] for emailId=[redacted] at row [redacted]");
     return true;
   } catch {
     console.error('[Sheets] Error updating cell:');
@@ -588,7 +568,7 @@ export async function batchUpdateByEmailId(
   try {
     const rowNum = await findRowByEmailId(spreadsheetId, emailId, sheetName);
     if (!rowNum) {
-      console.warn(`[Sheets] No row found for emailId=${emailId} in sheet=${sheetName}`);
+      console.warn("[Sheets] No row found for emailId=[redacted] in sheet=[redacted]");
       return false;
     }
     
@@ -614,7 +594,7 @@ export async function batchUpdateByEmailId(
       }
     });
     
-    console.log(`[Sheets] Batch updated ${Object.keys(updates).join(', ')} for emailId=${emailId}`);
+    console.log("[Sheets] Batch updated [redacted] for emailId=[redacted]");
     return true;
   } catch {
     console.error('[Sheets] Error in batch update:');
@@ -634,7 +614,7 @@ export async function setEmailIdByEmail(
   try {
     const rowNum = await findRowByEmail(spreadsheetId, email, sheetName);
     if (!rowNum) {
-      console.warn(`[Sheets] No row found for email=${email}`);
+      console.warn("[Sheets] No row found for email=[redacted]");
       return false;
     }
 
@@ -647,7 +627,7 @@ export async function setEmailIdByEmail(
       valueInputOption: 'RAW',
       requestBody: { values: [[emailId]] },
     });
-    console.log(`[Sheets] Set emailId for ${email} at row ${rowNum}`);
+    console.log("[Sheets] Set emailId for [redacted] at row [redacted]");
     return true;
   } catch {
     console.error('[Sheets] Error setting emailId by email:');
@@ -718,7 +698,7 @@ export async function markReplied(
     // First, check if they already replied
     const rowNum = await findRowByEmailId(spreadsheetId, emailId, sheetName);
     if (!rowNum) {
-      console.warn(`[Sheets] No row found for emailId=${emailId}`);
+      console.warn("[Sheets] No row found for emailId=[redacted]");
       return false;
     }
     
@@ -747,9 +727,9 @@ export async function markReplied(
     // Only update repliedAt if this is the first reply (preserve original timestamp for follow-up timer)
     if (!alreadyReplied || !currentRepliedAt) {
       updates.repliedAt = new Date().toISOString();
-      console.log(`[Sheets] Setting repliedAt for first reply: emailId=${emailId}`);
+      console.log("[Sheets] Setting repliedAt for first reply: emailId=[redacted]");
     } else {
-      console.log(`[Sheets] Preserving existing repliedAt=${currentRepliedAt} for emailId=${emailId} (already replied)`);
+      console.log("[Sheets] Preserving existing repliedAt=[redacted] for emailId=[redacted] (already replied)");
     }
     
     // Store reply content (truncate to 5000 chars to avoid cell size limits)
@@ -758,13 +738,13 @@ export async function markReplied(
         ? replyContent.substring(0, 5000) + '... [truncated]'
         : replyContent;
       updates.replyContent = truncatedContent;
-      console.log(`[Sheets] Storing reply content (${truncatedContent.length} chars) for emailId=${emailId}`);
+      console.log("[Sheets] Storing reply content ([redacted] chars) for emailId=[redacted]");
     }
     
     // Store reply Message-ID (for threading follow-ups)
     if (replyMessageId) {
       updates.replyMessageId = replyMessageId;
-      console.log(`[Sheets] Storing reply Message-ID: ${replyMessageId} for emailId=${emailId}`);
+      console.log("[Sheets] Storing reply Message-ID: [redacted] for emailId=[redacted]");
     }
     
     return batchUpdateByEmailId(spreadsheetId, emailId, updates, sheetName);
@@ -865,7 +845,7 @@ export async function createCampaignJob(
       }
     });
     
-    console.log(`[Sheets] Created campaign job: ${campaignId}`);
+    console.log("[Sheets] Created campaign job: [redacted]");
     return true;
   } catch {
     console.error('[Sheets] Error creating campaign job:');
@@ -907,7 +887,7 @@ export async function updateCampaignJobStatus(
     const rowNum = await findCampaignJobRow(spreadsheetId, campaignId);
     
     if (!rowNum) {
-      console.warn(`[Sheets] Campaign job not found: ${campaignId}`);
+      console.warn("[Sheets] Campaign job not found: [redacted]");
       return false;
     }
     
@@ -934,7 +914,7 @@ export async function updateCampaignJobStatus(
       }
     });
     
-    console.log(`[Sheets] Updated campaign job: ${campaignId}`);
+    console.log("[Sheets] Updated campaign job: [redacted]");
     return true;
   } catch {
     console.error('[Sheets] Error updating campaign job:');

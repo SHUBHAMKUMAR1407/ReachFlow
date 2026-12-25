@@ -97,7 +97,7 @@ export async function updateRowByEmailId(
     // Find the row
     const rowIndex = await findRowByEmailId(spreadsheetId, sheetName, emailId);
     if (!rowIndex) {
-      console.warn('[Sheets] Row not found for emailId:', emailId);
+      console.warn("[Sheets] Row not found for emailId:");
       return false;
     }
 
@@ -107,7 +107,7 @@ export async function updateRowByEmailId(
     for (const [columnName, value] of Object.entries(updates)) {
       const colIndex = headers.findIndex((h: string) => h.toLowerCase() === columnName.toLowerCase());
       if (colIndex === -1) {
-        console.warn(`[Sheets] Column "${columnName}" not found`);
+        console.warn("[Sheets] Column \"[redacted]\" not found");
         continue;
       }
       
@@ -131,7 +131,7 @@ export async function updateRowByEmailId(
       },
     });
 
-    console.log(`[Sheets] Updated row ${rowIndex} for emailId ${emailId}`);
+    console.log("[Sheets] Updated row [redacted] for emailId [redacted]");
     return true;
   } catch {
     console.error('[Sheets] Error updating row:');

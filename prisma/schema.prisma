@@ -11,12 +11,17 @@ datasource db {
 enum WorkspaceRole {
   OWNER
   ADMIN
+  MANAGER
+  EDITOR
+  ANALYST
+  VIEWER
   MEMBER
 }
 
 enum EmailProvider {
   SMTP
   SES
+  GMAIL
 }
 
 enum CampaignStatus {
@@ -26,6 +31,7 @@ enum CampaignStatus {
   PAUSED
   COMPLETED
   CANCELLED
+  FAILED
 }
 
 enum RecipientStatus {
@@ -61,6 +67,7 @@ enum DeliveryAttemptStatus {
 }
 
 enum EmailEventType {
+  REJECTED
   SENT
   DELIVERED
   OPENED
@@ -144,6 +151,7 @@ model AuthRateBucket {
 }
 
 model WorkspaceInvitation {
+  declinedAt DateTime? @db.Timestamptz(3)
   id          String @id @default(uuid()) @db.Uuid
   workspaceId String @db.Uuid
   email       String
@@ -160,6 +168,13 @@ model WorkspaceInvitation {
 }
 
 model Workspace {
+  billing BillingAccount?
+  paymentEvents BillingEvent[]
+  billingOperations BillingOperation[]
+  deletedAt DateTime? @db.Timestamptz(3)
+  sendingPaused Boolean @default(false)
+  dailySendLimit Int @default(1000)
+  sendingDomains SendingDomain[]
   id           String @id @default(uuid()) @db.Uuid
   name         String
   slug         String @unique
@@ -186,6 +201,7 @@ model Workspace {
 }
 
 model WorkspaceMember {
+  deactivatedAt DateTime? @db.Timestamptz(3)
   id          String @id @default(uuid()) @db.Uuid
   workspaceId String @db.Uuid
   userId      String @db.Uuid
@@ -195,12 +211,44 @@ model WorkspaceMember {
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
   user        User @relation(fields: [userId], references: [id], onDelete: Restrict)
   auditLogs   AuditLog[]
+  templateStars TemplateStar[]
   @@unique([workspaceId, id])
   @@unique([workspaceId, userId])
   @@index([userId])
 }
 
+model SendingDomain {
+  id          String @id @default(uuid()) @db.Uuid
+  workspaceId String @db.Uuid
+  name        String
+  selector    String
+  challenge   String
+  checkedAt   DateTime? @db.Timestamptz(3)
+  verifiedAt  DateTime? @db.Timestamptz(3)
+  suspended   Boolean @default(false)
+  revision    Int @default(1)
+  records     Json @default("{}")
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  @@unique([workspaceId, name])
+  @@unique([workspaceId, id])
+}
+
 model EmailAccount {
+  preferred       Boolean?
+  source          String @default("STORED")
+  revision        Int @default(1)
+  verifiedAt      DateTime? @db.Timestamptz(3)
+  checkedAt       DateTime? @db.Timestamptz(3)
+  disconnectedAt  DateTime? @db.Timestamptz(3)
+  checkCode       String?
+  dailyLimit      Int @default(250)
+  perMinute       Int @default(30)
+  providerLimit   Int?
+  providerUsed    Int?
+  providerRate    Int?
+  signingTokens   String[] @default([])
+  @@unique([workspaceId, preferred])
   id                   String @id @default(uuid()) @db.Uuid
   workspaceId          String @db.Uuid
   name                 String
@@ -228,6 +276,10 @@ model Contact {
   firstName       String?
   lastName        String?
   company         String?
+  jobTitle        String?
+  phone           String?
+  tags            String[] @default([])
+  archivedAt      DateTime? @db.Timestamptz(3)
   attributes      Json @default("{}")
   createdAt       DateTime @default(now()) @db.Timestamptz(3)
   updatedAt       DateTime @updatedAt @db.Timestamptz(3)
@@ -238,6 +290,8 @@ model Contact {
   events          EmailEvent[]
   @@unique([workspaceId, id])
   @@unique([workspaceId, normalizedEmail])
+  @@index([workspaceId, archivedAt, createdAt])
+  @@index([tags], type: Gin)
 }
 
 model ContactList {
@@ -269,6 +323,11 @@ model ContactListMember {
 }
 
 model Campaign {
+  approvedFrom    String?
+  workflow        Boolean @default(false)
+  steps           Json @default("[]")
+  timeZone        String @default("UTC")
+  dailyLimit      Int @default(50)
   id              String @id @default(uuid()) @db.Uuid
   workspaceId     String @db.Uuid
   name            String
@@ -281,6 +340,11 @@ model Campaign {
   subject         String
   htmlContent     String
   textBody        String?
+  managed         Boolean @default(false)
+  revision        Int @default(1)
+  archivedAt      DateTime? @db.Timestamptz(3)
+  trackingEnabled Boolean @default(true)
+  editorBlocks    Json @default("[]")
   scheduledAt     DateTime? @db.Timestamptz(3)
   startedAt       DateTime? @db.Timestamptz(3)
   completedAt     DateTime? @db.Timestamptz(3)
@@ -298,9 +362,18 @@ model Campaign {
   @@index([workspaceId, emailAccountId])
   @@index([workspaceId, contactListId])
   @@index([workspaceId, emailTemplateId])
+  @@index([workspaceId, archivedAt, updatedAt])
 }
 
 model CampaignRecipient {
+  @@index([workspaceId, consentAt])
+  consentAt    DateTime? @db.Timestamptz(3)
+  withdrawnAt  DateTime? @db.Timestamptz(3)
+  cursor       Int @default(0)
+  nextAt       DateTime? @db.Timestamptz(3)
+  outcome      String?
+  trail        String[] @default([])
+  @@index([workspaceId, nextAt])
   id           String @id @default(uuid()) @db.Uuid
   workspaceId  String @db.Uuid
   campaignId   String @db.Uuid
@@ -333,13 +406,31 @@ model EmailTemplate {
   subject     String
   htmlBody    String
   textBody    String?
+  category    String @default("General")
+  archivedAt  DateTime? @db.Timestamptz(3)
+  revision    Int @default(1)
+  editorBlocks Json @default("[]")
   createdAt   DateTime @default(now()) @db.Timestamptz(3)
   updatedAt   DateTime @updatedAt @db.Timestamptz(3)
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
   campaigns   Campaign[]
   followUpRules FollowUpRule[]
+  stars TemplateStar[]
   @@unique([workspaceId, id])
   @@index([workspaceId, name])
+}
+
+// Private per membership. A target is either an immutable starter key or a workspace template.
+model TemplateStar {
+  workspaceId String @db.Uuid
+  memberId    String @db.Uuid
+  key         String
+  templateId  String? @db.Uuid
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  member      WorkspaceMember @relation(fields: [workspaceId, memberId], references: [workspaceId, id], onDelete: Cascade)
+  template    EmailTemplate? @relation(fields: [workspaceId, templateId], references: [workspaceId, id], onDelete: Cascade)
+  @@id([workspaceId, memberId, key])
+  @@index([workspaceId, templateId])
 }
 
 model EmailEvent {
@@ -357,6 +448,7 @@ model EmailEvent {
   providerMessageId   String?
   occurredAt          DateTime @default(now()) @db.Timestamptz(3)
   metadata            Json @default("{}")
+  readAt              DateTime? @db.Timestamptz(3)
   createdAt           DateTime @default(now()) @db.Timestamptz(3)
   workspace           Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
   campaignRecipient   CampaignRecipient? @relation(fields: [workspaceId, campaignRecipientId], references: [workspaceId, id], onDelete: Restrict)
@@ -369,6 +461,7 @@ model EmailEvent {
   @@index([workspaceId, contactId, occurredAt])
   @@index([workspaceId, emailJobId])
   @@index([workspaceId, providerMessageId])
+  @@index([workspaceId, occurredAt, id])
 }
 model FollowUpRule {
   id              String @id @default(uuid()) @db.Uuid
@@ -382,6 +475,7 @@ model FollowUpRule {
   subject         String?
   htmlBody        String?
   textBody        String?
+  sequencePosition Int?
   createdAt       DateTime @default(now()) @db.Timestamptz(3)
   updatedAt       DateTime @updatedAt @db.Timestamptz(3)
   workspace       Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
@@ -389,11 +483,18 @@ model FollowUpRule {
   emailTemplate   EmailTemplate? @relation(fields: [workspaceId, emailTemplateId], references: [workspaceId, id], onDelete: Restrict)
   @@unique([workspaceId, id])
   @@unique([workspaceId, campaignId, stepKey])
+  @@unique([workspaceId, campaignId, sequencePosition])
   @@index([workspaceId, emailTemplateId])
 }
 
 // Durable transactional outbox: insert in the campaign transaction, enqueue IDs only.
 model EmailJob {
+  gmailThreadId       String?
+  gmailCheckedAt      DateTime? @db.Timestamptz(3)
+  @@index([workspaceId, emailAccountId, gmailCheckedAt])
+  unsubscribeTokens UnsubscribeToken[]
+  @@index([workspaceId, sentAt])
+  @@index([workspaceId, updatedAt])
   id                  String @id @default(uuid()) @db.Uuid
   workspaceId         String @db.Uuid
   campaignRecipientId String @db.Uuid
@@ -427,6 +528,7 @@ model EmailJob {
 
 // Retains each claim's lease identity and outcome across retries and reconciliation.
 model DeliveryAttempt {
+  @@index([workspaceId, providerCalledAt])
   id                String @id @default(uuid()) @db.Uuid
   workspaceId       String @db.Uuid
   emailJobId        String @db.Uuid
@@ -465,6 +567,9 @@ model SuppressionEntry {
 }
 
 model UnsubscribeToken {
+  emailJobId   String? @db.Uuid
+  emailJob     EmailJob? @relation(fields: [workspaceId, emailJobId], references: [workspaceId, id], onDelete: Restrict)
+  @@index([workspaceId, emailJobId])
   id           String @id @default(uuid()) @db.Uuid
   workspaceId  String @db.Uuid
   contactId    String @db.Uuid
@@ -537,3 +642,47 @@ model AuditLog {
 
 // Campaign: length(btrim(requestKey)) > 0 AND length(btrim(contentHash)) > 0.
 // EmailEvent: length(btrim(dedupKey)) > 0.
+
+model BillingPlan {
+  key       String @id
+  config    Json
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+}
+
+model BillingAccount {
+  workspaceId   String @id @db.Uuid
+  workspace     Workspace @relation(fields:[workspaceId], references:[id], onDelete: Restrict)
+  customerId    String? @unique
+  checkoutId    String? @unique
+  checkoutUntil DateTime? @db.Timestamptz(3)
+  subscriptionId String? @unique
+  priceId       String?
+  plan          String @default("FREE")
+  interval      String?
+  status        String @default("free")
+  periodEnd     DateTime? @db.Timestamptz(3)
+  cancelPending Boolean @default(false)
+  trialUsed     Boolean @default(false)
+  suspended     Boolean @default(false)
+  updatedAt     DateTime @updatedAt @db.Timestamptz(3)
+}
+
+model BillingEvent {
+  id            String @id
+  workspaceId   String @db.Uuid
+  workspace     Workspace @relation(fields:[workspaceId], references:[id], onDelete: Restrict)
+  type          String
+  status        String
+  occurredAt    DateTime @db.Timestamptz(3)
+  receivedAt    DateTime @default(now()) @db.Timestamptz(3)
+  @@index([workspaceId,receivedAt])
+}
+
+model BillingOperation {
+  id          String @id @db.Uuid
+  workspaceId String @db.Uuid
+  workspace   Workspace @relation(fields:[workspaceId], references:[id], onDelete: Restrict)
+  action      String
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  @@index([workspaceId,createdAt])
+}

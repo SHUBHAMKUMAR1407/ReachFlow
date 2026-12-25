@@ -1,39 +1,49 @@
 "use client";
 
+import { useState } from 'react';
+import Link from 'next/link';
 import { useWizardStore } from '@/store/wizardStore';
 import { StepSmtpConfig } from './01-StepSmtpConfig';
 import { StepRecipients } from './02-StepRecipients';
 import { StepEmailDesigner } from './03-StepEmailDesigner';
 import { StepReviewSend } from './04-StepReviewSend';
 
-export function WizardController() {
+export function WizardController({senders}:{senders?:{id:string;name:string;fromEmail:string}[]}) {
+  const [chosen,setChosen]=useState(senders?.[0]?.id||'');
+  const selected=senders?.find(a=>a.id===chosen);
+  const connect=()=>senders?<section className="rf-dash-panel rf-manage-form">
+    <h2>Workspace sender</h2>
+    <label>Verified sending account<select value={selected?.id||''} onChange={event=>setChosen(event.target.value)}>
+      <option value="">Select sender</option>
+      {senders.map(account=><option key={account.id} value={account.id}>{account.name} ({account.fromEmail})</option>)}
+    </select></label>
+    <Link href="/app/settings/sending">Manage accounts and domains</Link>
+    <button className="rf-dash-button" disabled={!selected} onClick={handleNext}>Continue to recipients</button>
+  </section>:<StepSmtpConfig onNext={handleNext}/>;
   // Get the current step and the function to change it from our Zustand store
   const { step, setStep } = useWizardStore();
 
   const handleNext = () => setStep(step + 1);
   const handleBack = () => setStep(step - 1);
 
-  // --- THIS IS THE FIX ---
-  // Define the container class based on the current step.
-  // Step 3 (Email Designer) gets a wider container.
+  // Give the visual editor more room without changing step state or submission.
   const containerClass = step === 3 
     ? "max-w-7xl mx-auto transition-all duration-300" 
     : "max-w-4xl mx-auto transition-all duration-300";
-  // --- END OF FIX ---
 
   const renderStep = () => {
     switch (step) {
       case 1:
-        return <StepSmtpConfig onNext={handleNext} />;
+        return connect();
       case 2:
         return <StepRecipients onNext={handleNext} onBack={handleBack} />;
       case 3:
         return <StepEmailDesigner onNext={handleNext} onBack={handleBack} />;
       case 4:
-        return <StepReviewSend onBack={handleBack} />;
+        return senders&&!selected?connect():<StepReviewSend sender={selected} onBack={handleBack} />;
       default:
         // Default to step 1 if the state is somehow invalid
-        return <StepSmtpConfig onNext={handleNext} />;
+        return connect();
     }
   };
 

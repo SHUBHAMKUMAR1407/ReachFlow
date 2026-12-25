@@ -1,3 +1,4 @@
+import { approvedFixture } from './fixtures';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { after, test } from 'node:test';
@@ -21,7 +22,7 @@ function input(): DatabaseCampaignInput {
     subject: 'Hello {{firstName}}', htmlContent: '<p>Hello {{firstName}}</p>',
     recipients: [{ email: 'recipient@example.invalid', firstName: 'Synthetic' }],
     provider: 'smtp', fromEmail: 'sender@example.invalid',
-    smtpConfig: { host: 'smtp.example.invalid', port: 587, user: 'synthetic', pass: 'synthetic-only-password' },
+    smtpConfig: { host: 'smtp.example.invalid', port: 587, user: 'sender@example.invalid', pass: 'synthetic-only-password' },
   };
 }
 
@@ -89,6 +90,8 @@ test('campaign creation rejects a context whose tenant membership was revoked', 
 test('processor sends once on replay and persists only a hash of the unsubscribe bearer', async () => {
   const { ctx, workspace } = await fixture();
   const campaign = await createDatabaseCampaign(ctx, input(), randomUUID());
+  const sender=await db.campaign.findUniqueOrThrow({where:{id:campaign.campaignId}});
+  await approvedFixture(db,ctx.workspaceId,sender.emailAccountId!);
   const messages: EmailMessage[] = [];
   const factory: ProviderFactory = () => ({ async send(message) { messages.push(message); return { success: true, messageId: 'synthetic-message-id' }; } });
   assert.equal((await processDatabaseEmailJob(campaign.jobIds[0], factory)).status, 'sent');
@@ -109,6 +112,8 @@ test('processor sends once on replay and persists only a hash of the unsubscribe
 test('processor rechecks suppression immediately before sending and sends zero messages', async () => {
   const { ctx, workspace } = await fixture();
   const campaign = await createDatabaseCampaign(ctx, input(), randomUUID());
+  const sender=await db.campaign.findUniqueOrThrow({where:{id:campaign.campaignId}});
+  await approvedFixture(db,ctx.workspaceId,sender.emailAccountId!);
   await db.suppressionEntry.create({ data: { workspaceId: workspace.id, normalizedEmail: 'recipient@example.invalid', reason: 'MANUAL' } });
   let sends = 0;
   const factory: ProviderFactory = () => ({ async send() { sends++; return { success: true }; } });
@@ -120,6 +125,8 @@ test('processor rechecks suppression immediately before sending and sends zero m
 test('ambiguous fake provider outcome becomes UNCERTAIN and replay cannot resend', async () => {
   const { ctx } = await fixture();
   const campaign = await createDatabaseCampaign(ctx, input(), randomUUID());
+  const sender=await db.campaign.findUniqueOrThrow({where:{id:campaign.campaignId}});
+  await approvedFixture(db,ctx.workspaceId,sender.emailAccountId!);
   let sends = 0;
   const factory: ProviderFactory = () => ({ async send() { sends++; return { success: false, error: 'synthetic unknown outcome' }; } });
   assert.equal((await processDatabaseEmailJob(campaign.jobIds[0], factory)).status, 'uncertain');

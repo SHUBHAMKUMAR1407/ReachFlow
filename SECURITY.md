@@ -4,6 +4,8 @@ This document describes the current source and outstanding hardening work. It is
 
 ## User authentication and session security
 
+The marketing root (`GET`/`HEAD /`) and exact public brand-icon assets are public. The campaign wizard is at `/app` and retains server-side authentication. Making the root public does not exempt root mutations, API routes or application subpaths. The public navigation's session check changes presentation only; protected routes and APIs still enforce the authoritative boundary.
+
 Phase 5 uses Better Auth 1.7.29 with the Prisma adapter in AUTH_MODE=users, which requires PostgreSQL. Passwords use the library's salted scrypt implementation; plaintext passwords are never stored. Email verification is required for password sign-in. Password reset tokens expire after 30 minutes and their database identifiers are hashed; concurrent resets consume the capability once and revoke existing sessions. Verification links expire after one hour, are confirmed deliberately on the verification page, and never automatically sign users in. Repeated verification of an already-verified account is idempotent, not a fresh login capability.
 
 Sessions are database-backed with seven-day rolling expiry, hourly refresh, 15-minute freshness for sensitive changes and no cookie-session cache. HTTP-only, SameSite=Lax cookies use Secure on HTTPS; only loopback HTTP is permitted for local AUTH_URL. Every protected user-mode request resolves the session server-side. Membership is rechecked on scoped operations and workspace switching. Logout/reset/revocation removes database sessions. Password changes require the current password; invitation/access/session changes require password verification plus session freshness, or a fresh OAuth-only session. Account deletion and email-address changes are disabled.
@@ -71,6 +73,8 @@ Signed tracking requires TRACKING_SIGNING_SECRET (at least 32 random UTF-8 bytes
 Do not treat passing authentication tests as production certification. Review ingress throttling, runtime IAM/egress, the tenant boundary and operational controls before shared public rollout. The [database architecture report](DATABASE_ARCHITECTURE_REPORT.md) records actual tests, rollout dependencies and remaining work. The detailed plan is [Architecture hardening](docs/ARCHITECTURE_HARDENING_PLAN.md). Earlier source references are in [Project review](PROJECT_REVIEW.md).
 
 ## Reporting and evidence
+
+Dashboard queries now revalidate workspace membership and scope analytics, campaign detail and record views by workspace. The new CSV endpoint enforces contact-write permission, origin checks in user mode, durable user throttling and atomic import with suppression preservation. Configuration summaries select no credentials and are owner/admin-only. The legacy Sheets wizard remains isolated; detailed mode and metric contracts are in [DASHBOARD_REPORT.md](DASHBOARD_REPORT.md). No new sending or suppression-removal endpoint was added.
 
 Do not open a public report containing credentials, private account IDs or recipient data. Use an available private maintainer channel; this repository does not establish a verified security contact or response SLA. Preserve original license/attribution evidence described in the [README](README.md#attribution-and-license-evidence).
 

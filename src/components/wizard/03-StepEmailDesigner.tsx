@@ -16,6 +16,7 @@ import { Badge } from "@/components/ui/badge";
 import { CodeEditor } from './CodeEditor';
 import { toast } from 'sonner';
 import EmailBuilder from './EmailBuilder';
+import { previewDocument } from '@/lib/email-preview';
 
 export function StepEmailDesigner({ onNext, onBack }: { onNext: () => void, onBack: () => void }) {
   const { 
@@ -70,8 +71,8 @@ export function StepEmailDesigner({ onNext, onBack }: { onNext: () => void, onBa
       setHtmlContent(data.html); // Update the global store with the new HTML
       toast.success("AI has generated your email HTML!");
 
-    } catch (error) {
-      console.error(error);
+    } catch {
+      console.error("[Designer] Request failed");
       toast.error("An error occurred while generating the email.");
     } finally {
       setIsGenerating(false);
@@ -131,7 +132,7 @@ export function StepEmailDesigner({ onNext, onBack }: { onNext: () => void, onBa
             <div className="space-y-2">
               <Label>Live Preview</Label>
               <div className="border rounded-md h-[800px] overflow-hidden bg-white">
-                  <iframe srcDoc={htmlContent} title="Email Preview" className="w-full h-full border-0" />
+                  <iframe sandbox="" referrerPolicy="no-referrer" srcDoc={previewDocument(htmlContent)} title="Email Preview" className="w-full h-full border-0" />
               </div>
             </div>
           </div>

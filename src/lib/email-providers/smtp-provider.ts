@@ -14,16 +14,19 @@ export class SMTPProvider implements EmailProvider {
     user: string;
     pass: string;
     timeoutMs?: number;
+    requireTLS?: boolean;
   }) {
     this.transporter = nodemailer.createTransport({
       host: config.host,
       port: config.port,
       secure: config.port === 465,
-      requireTLS: config.port === 587,
+      requireTLS: config.requireTLS ?? config.port === 587,
       auth: {
         user: config.user,
         pass: config.pass,
       },
+      disableFileAccess:true, disableUrlAccess:true, logger:false,debug:false,
+      tls:{rejectUnauthorized:true,minVersion:"TLSv1.2"},
       pool: true,
       ...(config.timeoutMs ? { connectionTimeout: config.timeoutMs, greetingTimeout: config.timeoutMs, socketTimeout: config.timeoutMs } : {}),
     });
@@ -35,9 +38,11 @@ export class SMTPProvider implements EmailProvider {
         from: message.fromName 
           ? `"${message.fromName}" <${message.from}>`
           : message.from,
+        replyTo: message.replyTo,
         to: message.to,
         subject: message.subject,
-        html: message.html,
+        html: message.text && !message.html ? undefined : message.html,
+        ...(message.text ? { text: message.text } : {}),
         headers: message.headers,
       });
 

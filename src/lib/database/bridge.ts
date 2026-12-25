@@ -5,11 +5,13 @@ import { getRequestWorkspaceContext, AuthorizationError } from '@/lib/database/a
 import { createDatabaseCampaign, IdempotencyConflictError } from '@/lib/database/campaigns';
 import { enqueuePersistentJob } from '@/lib/sqs';
 import { requireRecentOutboxDrain } from '@/lib/database/outbox';
-import { getAuthMode } from '@/lib/auth/mode';
-import { assertTenantEmailHost } from '@/lib/auth/email-policy';
-import { getDatabase } from '@/lib/database/client';
+
+import { getDatabase } from './client';
+import { availableSenders } from './sender';
 
 export interface CampaignRequest {
+  emailAccountId?:string;
+  consent?:boolean;
   recipients: Record<string, string>[];
   subject: string;
   htmlContent: string;
@@ -19,27 +21,14 @@ export interface CampaignRequest {
 export async function handleDatabaseCampaign(request: Request, body: CampaignRequest) {
   try {
     const context = await getRequestWorkspaceContext(request.headers, 'campaign:send');
-    const users = getAuthMode() === 'users';
     await requireRecentOutboxDrain(context);
-    const provider = process.env.EMAIL_PROVIDER || 'smtp';
-    if (provider !== 'smtp' && provider !== 'ses') return NextResponse.json({ message: 'Invalid email provider configuration' }, { status: 503 });
-    let smtp = body.smtpConfig;
-    if (!users && provider === 'smtp' && (!smtp?.host || !smtp.user || !smtp.pass)) {
-      smtp = { host: process.env.SMTP_HOST || '', user: process.env.SMTP_USER || '', pass: process.env.SMTP_PASS || '', port: Number(process.env.SMTP_PORT || '587') };
-    }
-    if (provider === 'smtp' && (!smtp?.host || !smtp.user || !smtp.pass || !Number.isInteger(smtp.port) || smtp.port < 1 || smtp.port > 65535)) {
-      return NextResponse.json({ message: 'Configure the SMTP sender before sending' }, { status: 400 });
-    }
-    if (users && provider === 'smtp') assertTenantEmailHost(smtp!.host, smtp!.port, 'smtp');
-    // Registered owners cannot allocate the operator's global SES identity to themselves.
-    const sesGrant = users && provider === 'ses' ? await getDatabase().integrationSetting.findUnique({ where: {
-      workspaceId_provider_settingKey: { workspaceId: context.workspaceId, provider: 'ses', settingKey: 'verified-sender' },
-    } }) : null;
-    if (users && provider === 'ses' && (!sesGrant?.active || !sesGrant.externalId)) return NextResponse.json({ message: 'A deployment administrator must provision your workspace SES identity' }, { status: 403 });
-    const fromEmail = provider === 'smtp' ? smtp!.user : users ? sesGrant!.externalId! : process.env.EMAIL_SENDER_ADDRESS || '';
-    if (!fromEmail || (provider === 'ses' && !process.env.AWS_SES_REGION)) return NextResponse.json({ message: 'Configure the SES sender and region' }, { status: 400 });
+    if (body.consent!==true) return NextResponse.json({ message:'Confirm audience consent before sending.' },{status:400});
+    const senders=await availableSenders(getDatabase(),context.workspaceId);
+    const chosen=body.emailAccountId?senders.find(row=>row.id===body.emailAccountId):senders[0];
+    if(!chosen) return NextResponse.json({ message:'Choose a verified workspace sending account.' },{status:400});
+    const provider=chosen.provider==='GMAIL'?'gmail' as const:chosen.provider==='SMTP'?'smtp' as const:'ses' as const;
     const campaign = await createDatabaseCampaign(context, {
-      ...body, provider, fromEmail, fromName: process.env.EMAIL_SENDER_NAME || 'ReachFlow', smtpConfig: smtp,
+      subject:body.subject, htmlContent:body.htmlContent, recipients:body.recipients, provider, fromEmail:chosen.fromEmail, emailAccountId:chosen.id,
     }, request.headers.get('idempotency-key') || randomUUID());
     if (process.env.AWS_SQS_QUEUE_URL) {
       for (const jobId of campaign.jobIds) await enqueuePersistentJob(jobId);

@@ -4,9 +4,11 @@
 export interface EmailMessage {
   from: string;
   fromName?: string;
+  replyTo?: string;
   to: string;
   subject: string;
   html: string;
+  text?: string;
   headers?: Record<string, string>;
   tags?: Record<string, string>; // For SES message tags
 }
@@ -14,6 +16,7 @@ export interface EmailMessage {
 export interface SendResult {
   success: boolean;
   messageId?: string;
+  gmailThreadId?: string;
   error?: string;
 }
 

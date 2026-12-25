@@ -23,6 +23,7 @@
 /dist
 
 # Environment variables
+client_secret*.json
 .env*
 !.env.example
 
@@ -92,11 +93,6 @@ Desktop.ini
 # Original resume documents
 RESUME_BULLET_POINTS.md
 RESUME_SUMMARY.md
-
-# Local testing scripts
-test-smtp.js
-test-sheet-name.js
-run-imap-check.js
 
 # Original resume documents
 RESUME_BULLET_POINTS.md

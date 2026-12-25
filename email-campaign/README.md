@@ -1,6 +1,6 @@
 # ReachFlow campaign worker
 
-SAM provisions SQS, a DLQ and a Python worker. Queues have the requested fixed names and the worker function name is generated; read CampaignQueueUrl, CampaignDLQUrl and CampaignProcessorFunctionName from outputs. Configure the application's AWS_SQS_QUEUE_URL with that output.
+SAM provisions SQS, a DLQ and a TypeScript worker on Node.js 22. Queues have the requested fixed names and the worker function name is generated; read CampaignQueueUrl, CampaignDLQUrl and CampaignProcessorFunctionName from outputs. Configure the application's AWS_SQS_QUEUE_URL with that output.
 
 Jobs contain campaignId, subject, htmlContent, recipients, emailProvider (smtp or ses), fromAddress, and optional tracking/master sheet identifiers. Do not include smtpConfig or credentials. SMTP_HOST, SMTP_PORT, SMTP_USER and SMTP_PASS belong exclusively in the worker environment. Credential SAM parameters use NoEcho. Port 465 uses TLS; other ports require STARTTLS. SES uses AWS_SES_REGION and AWS_SES_CONFIGURATION_SET. GOOGLE_SERVICE_ACCOUNT_KEY is server-only JSON.
 
@@ -10,7 +10,9 @@ SES acceptance means Sent; SES delivered and deliveredAt fields are set only by 
 
 Use STACK_NAME and AWS_REGION with ../monitor-sqs.sh, or override QUEUE_URL, DLQ_URL and LAMBDA_FUNCTION. The monitor only reads resources. SQS retries may duplicate earlier successful sends if a later recipient fails; durable idempotency is not provided.
 
-Offline validation: Python compileall and unittest discovery in tests/unit. The optional integration check reads worker stack outputs and is skipped unless REACHFLOW_RUN_AWS_TESTS=1 is explicitly set; no live AWS checks were run. Nothing was deployed.
+From the repository root, run `npm ci`, `npm test` and `npm run build:workers`. SAM uses Make and the root dependencies to bundle the processor. The independent legacy sender bundle is in `dist/sender/app.js`, with entry point `app.lambda_handler`.
+
+The optional integration check (`npm run test:aws`) reads worker stack outputs and is skipped unless REACHFLOW_RUN_AWS_TESTS=1 is explicitly set; no live AWS checks were run. Nothing was deployed.
 
 The cron template uses reachflow-stack. The independently managed worker template uses reachflow-campaign-stack: deploying two complete templates to the same stack would reconcile away resources owned by the other template. Keeping separate stacks preserves the existing architecture. Do not deploy one template over the other.
 

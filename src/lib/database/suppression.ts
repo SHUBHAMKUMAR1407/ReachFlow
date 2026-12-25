@@ -1,4 +1,5 @@
 import 'server-only';
+import { stopPendingSteps } from './stop-workflow';
 import { createHash, randomBytes } from 'node:crypto';
 import type { Prisma } from '@/generated/prisma/client';
 import { getDatabase } from './client';
@@ -26,6 +27,12 @@ export async function isEmailSuppressed(tx: DatabaseTransaction, workspaceId: st
 export async function suppressEmail(tx: DatabaseTransaction, workspaceId: string, email: string, reason: SuppressionReason, source?: string): Promise<void> {
   const normalizedEmail = normalizeEmail(email);
   await lockEmail(tx, workspaceId, normalizedEmail);
+  // Withdrawal is permanent for this enrolment, even if a suppression is later lifted.
+  const stopped=await tx.campaignRecipient.updateMany({
+    where:{workspaceId,normalizedEmail,consentAt:{not:null},outcome:null},
+    data:{withdrawnAt:new Date(),outcome:reason,nextAt:null},
+  });
+  if (stopped.count) await stopPendingSteps(tx,workspaceId,{normalizedEmail,campaign:{workflow:true},withdrawnAt:{not:null}},new Date());
   await tx.suppressionEntry.upsert({
     where: { workspaceId_normalizedEmail: { workspaceId, normalizedEmail } },
     create: { workspaceId, normalizedEmail, reason, source, active: true },
@@ -41,12 +48,15 @@ function tokenHash(raw: string): string | null {
 }
 
 /** Internal trusted scope only. Raw bearer value is returned once and never persisted. */
-export async function issueUnsubscribeToken(workspaceId: string, contactId: string, tx?: DatabaseTransaction): Promise<string> {
+export async function issueUnsubscribeToken(workspaceId: string, contactId: string, tx?: DatabaseTransaction, emailJobId?:string): Promise<string> {
   const db = tx ?? getDatabase();
   const contact = await db.contact.findUnique({ where: { workspaceId_id: { workspaceId, id: contactId } }, select: { id: true } });
   if (!contact) throw new Error('Contact unavailable');
+  if (emailJobId && !await db.emailJob.findFirst({where:{workspaceId,id:emailJobId,campaignRecipient:{workspaceId,contactId}},select:{id:true}})) {
+    throw new Error('Message unavailable');
+  }
   const raw = randomBytes(32).toString('base64url');
-  await db.unsubscribeToken.create({ data: { workspaceId, contactId, tokenHash: tokenHash(raw)! } });
+  await db.unsubscribeToken.create({ data: { workspaceId, contactId, emailJobId, tokenHash: tokenHash(raw)! } });
   return raw;
 }
 
@@ -62,7 +72,7 @@ export async function processUnsubscribeToken(raw: string): Promise<{ status: 'o
   const hash = tokenHash(raw);
   if (!hash) return { status: 'ok' };
   await getDatabase().$transaction(async tx => {
-    const token = await tx.unsubscribeToken.findUnique({ where: { tokenHash: hash }, include: { contact: true } });
+    const token = await tx.unsubscribeToken.findUnique({ where: { tokenHash: hash }, include: { contact: true, emailJob: {select:{id:true,campaignRecipientId:true}} } });
     if (!token || token.revokedAt || (token.expiresAt && token.expiresAt <= new Date())) return;
     await lockEmail(tx, token.workspaceId, token.contact.normalizedEmail);
     // Re-read after the lock: simultaneous POSTs must not duplicate history.
@@ -70,7 +80,7 @@ export async function processUnsubscribeToken(raw: string): Promise<{ status: 'o
     if (!current || current.usedAt || current.revokedAt || (current.expiresAt && current.expiresAt <= new Date())) return;
     await suppressEmail(tx, token.workspaceId, token.contact.normalizedEmail, 'UNSUBSCRIBE', 'unsubscribe');
     const dedupKey = `unsubscribe:${token.id}`;
-    await tx.emailEvent.upsert({ where: { workspaceId_dedupKey: { workspaceId: token.workspaceId, dedupKey } }, create: { workspaceId: token.workspaceId, contactId: token.contactId, type: 'UNSUBSCRIBED', dedupKey }, update: {} });
+    await tx.emailEvent.upsert({ where: { workspaceId_dedupKey: { workspaceId: token.workspaceId, dedupKey } }, create: { workspaceId: token.workspaceId, contactId: token.contactId, emailJobId:token.emailJob?.id, campaignRecipientId:token.emailJob?.campaignRecipientId, type: 'UNSUBSCRIBED', dedupKey }, update: {} });
     await tx.auditLog.create({ data: { workspaceId: token.workspaceId, action: 'contact.unsubscribed', entityType: 'Contact', entityId: token.contactId, metadata: { source: 'unsubscribe-token' } } });
     await tx.campaignRecipient.updateMany({ where: { workspaceId: token.workspaceId, contactId: token.contactId, status: { notIn: ['BOUNCED', 'COMPLAINED'] } }, data: { status: 'UNSUBSCRIBED' } });
     await tx.unsubscribeToken.update({ where: { id: token.id }, data: { usedAt: new Date(), lastUsedAt: new Date(), useCount: { increment: 1 } } });

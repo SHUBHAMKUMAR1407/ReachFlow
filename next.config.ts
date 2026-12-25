@@ -3,28 +3,22 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   turbopack: { root: process.cwd() },
   outputFileTracingRoot: process.cwd(),
-  // Vercel deployment optimizations
-  output: 'standalone', // Optimize for serverless deployment
-  
-  
-
-  // TypeScript errors must fail production builds.
-  
-  // Ensure proper handling of environment variables
-  env: {
-    // Public env vars are automatically exposed via NEXT_PUBLIC_ prefix
+  output: 'standalone',
+  poweredByHeader: false,
+  logging: { incomingRequests: { ignore: [/^\/api\/(?:gmail\/callback|auth\/callback\/google)(?:\?|$)/] } },
+  async headers() {
+    return [
+      { source: '/:path*', headers: [
+        { key: 'X-Content-Type-Options', value: 'nosniff' },
+        { key: 'Referrer-Policy', value: 'no-referrer' },
+        { key: 'X-Frame-Options', value: 'DENY' },
+        { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(), payment=()' },
+        { key: 'Content-Security-Policy', value: "object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'" },
+      ] },
+      { source: '/api/:path*', headers: [{key:'Cache-Control',value:'private, no-store'}] },
+    ];
   },
-  
-  // Experimental features for better performance
-  experimental: {
-    // Enable server actions if needed in future
-  },
-  
-  // Image optimization (if using next/image)
-  images: {
-    domains: [],
-    remotePatterns: [],
-  },
+  images: { remotePatterns: [] },
 };
 
 export default nextConfig;

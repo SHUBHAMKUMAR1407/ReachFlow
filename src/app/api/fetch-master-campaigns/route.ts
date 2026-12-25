@@ -1,4 +1,3 @@
-import { errorDetails } from '@/lib/errors';
 import { NextRequest, NextResponse } from 'next/server';
 import { getActiveCampaigns, getRecipientsFromSheet, type SheetRecipient } from '@/lib/sheets';
 
@@ -33,14 +32,14 @@ export async function POST(request: NextRequest) {
     }
 
     // Get all active campaigns from master spreadsheet
-    console.log(`[Fetch Master Campaigns] Reading master spreadsheet from env: ${masterSpreadsheetId}, sheet: ${masterSheetName}`);
-    console.log(`[Fetch Master Campaigns] Filter: ${onlyNonReplied ? 'Non-replied only' : 'All recipients'}`);
+    console.log("[Fetch Master Campaigns] Reading master spreadsheet from env: [redacted], sheet: [redacted]");
+    console.log("[Fetch Master Campaigns] Filter: [redacted]");
     const campaigns = await getActiveCampaigns(
       masterSpreadsheetId,
       masterSheetName
     );
 
-    console.log(`[Fetch Master Campaigns] Found ${campaigns.length} active campaigns`);
+    console.log("[Fetch Master Campaigns] Found [redacted] active campaigns");
     
     if (campaigns.length === 0) {
       return NextResponse.json({
@@ -52,7 +51,7 @@ export async function POST(request: NextRequest) {
       });
     }
     
-    console.log(`[Fetch Master Campaigns] Campaign IDs: ${campaigns.map(c => c.spreadsheetId).join(', ')}`);
+    console.log("[Fetch Master Campaigns] Campaign IDs: [redacted]");
 
     // Fetch recipients from each campaign spreadsheet
     const allRecipients: SheetRecipient[] = [];
@@ -67,7 +66,7 @@ export async function POST(request: NextRequest) {
 
     for (const campaign of campaigns) {
       try {
-        console.log(`[Fetch Master Campaigns] Processing campaign: ${campaign.spreadsheetId}, sheet: ${campaign.sheetName || 'Sheet1'}`);
+        console.log("[Fetch Master Campaigns] Processing campaign: [redacted], sheet: [redacted]");
         
         // Fetch recipients directly from the campaign's spreadsheet
         const { recipients, headers } = await getRecipientsFromSheet(
@@ -75,7 +74,7 @@ export async function POST(request: NextRequest) {
           campaign.sheetName
         );
 
-        console.log(`[Fetch Master Campaigns] Campaign ${campaign.spreadsheetId}: Found ${recipients?.length || 0} recipients`);
+        console.log("[Fetch Master Campaigns] Campaign [redacted]: Found [redacted] recipients");
 
         if (recipients && recipients.length > 0) {
           // Filter non-replied recipients if requested
@@ -85,7 +84,7 @@ export async function POST(request: NextRequest) {
               const replied = String(recipient.replied).toUpperCase() === 'TRUE';
               return !replied;
             });
-            console.log(`[Fetch Master Campaigns] Campaign ${campaign.spreadsheetId}: Filtered to ${filteredRecipients.length} non-replied recipients (from ${recipients.length} total)`);
+            console.log("[Fetch Master Campaigns] Campaign [redacted]: Filtered to [redacted] non-replied recipients (from [redacted] total)");
           }
           
           // Add campaign info to each recipient
@@ -105,9 +104,9 @@ export async function POST(request: NextRequest) {
             success: true,
           });
           
-          console.log(`[Fetch Master Campaigns] Campaign ${campaign.spreadsheetId}: Successfully added ${filteredRecipients.length} recipients`);
+          console.log("[Fetch Master Campaigns] Campaign [redacted]: Successfully added [redacted] recipients");
         } else {
-          console.log(`[Fetch Master Campaigns] Campaign ${campaign.spreadsheetId}: No recipients found`);
+          console.log("[Fetch Master Campaigns] Campaign [redacted]: No recipients found");
           campaignResults.push({
             spreadsheetId: campaign.spreadsheetId,
             sheetName: campaign.sheetName,
@@ -116,8 +115,8 @@ export async function POST(request: NextRequest) {
             error: 'No recipients found in spreadsheet',
           });
         }
-      } catch (error: unknown) {
-        console.error(`[Fetch Master Campaigns] Campaign ${campaign.spreadsheetId}: Error - ${errorDetails(error).message || error}`);
+      } catch {
+        console.error("[Fetch Master Campaigns] Campaign [redacted]: Error - [redacted]");
         campaignResults.push({
           spreadsheetId: campaign.spreadsheetId,
           sheetName: campaign.sheetName,
@@ -128,7 +127,7 @@ export async function POST(request: NextRequest) {
       }
     }
     
-    console.log(`[Fetch Master Campaigns] Total recipients aggregated: ${allRecipients.length}`);
+    console.log("[Fetch Master Campaigns] Total recipients aggregated: [redacted]");
 
     // Convert to CSV format
     // IMPORTANT: Add _campaignSpreadsheetId and _campaignSheetName to headers
@@ -155,12 +154,6 @@ export async function POST(request: NextRequest) {
     );
     const csvData = [csvHeaders, ...csvRows].join('\n');
     
-    // Log sample recipient to verify campaign IDs are attached
-    if (allRecipients.length > 0) {
-      const sampleRecipient = allRecipients[0];
-      console.log(`[Fetch Master Campaigns] Sample recipient has _campaignSpreadsheetId: ${sampleRecipient._campaignSpreadsheetId}`);
-      console.log(`[Fetch Master Campaigns] Sample recipient has _campaignSheetName: ${sampleRecipient._campaignSheetName}`);
-    }
 
     const successfulCampaigns = campaignResults.filter(c => c.success).length;
     const message = onlyNonReplied

@@ -25,13 +25,13 @@ export class SESProvider implements EmailProvider {
 
     this.region = config.region;
     this.client = new SESv2Client({
-      region: config.region,
+      region: config.region, maxAttempts:1,
       credentials,
     });
 
     // Initialize SES v1 client for raw email sending (needed for threading)
     this.sesV1Client = new SESClient({
-      region: config.region,
+      region: config.region, maxAttempts:1,
       credentials,
     });
 
@@ -93,6 +93,7 @@ export class SESProvider implements EmailProvider {
       FromEmailAddress: message.fromName 
         ? `${message.fromName} <${message.from}>`
         : message.from,
+      ...(message.replyTo ? {ReplyToAddresses:[message.replyTo]} : {}),
       Destination: {
         ToAddresses: [message.to],
       },
@@ -140,6 +141,7 @@ export class SESProvider implements EmailProvider {
     
     // Headers
     lines.push(`From: ${message.fromName ? `"${message.fromName}" <${message.from}>` : message.from}`);
+    if(message.replyTo) lines.push(`Reply-To: ${message.replyTo}`);
     lines.push(`To: ${message.to}`);
     lines.push(`Subject: ${message.subject}`);
     lines.push(`Message-ID: ${messageId}`);

@@ -1,3 +1,5 @@
+import { contactBudget, checkBudget } from '@/lib/billing/usage';
+import { checkSender } from './sender';
 import 'server-only';
 import { createHash, randomUUID } from 'node:crypto';
 import { getDatabase } from '@/lib/database/client';
@@ -10,9 +12,10 @@ export interface DatabaseCampaignInput {
   subject: string;
   htmlContent: string;
   recipients: Record<string, string>[];
-  provider: 'smtp' | 'ses';
+  provider: 'smtp' | 'ses' | 'gmail';
   fromEmail: string;
   fromName?: string;
+  emailAccountId?:string;
   smtpConfig?: { host: string; port: number; user: string; pass: string };
 }
 export class IdempotencyConflictError extends Error {}
@@ -26,7 +29,7 @@ export async function createDatabaseCampaign(ctx: WorkspaceContext, input: Datab
   if (!requestKey || requestKey.length > 200 || /[\x00-\x1f]/.test(requestKey)) throw new Error('Invalid idempotency key');
   const recipients = [...new Map(input.recipients.map(row => [normalizeEmail(row.email), row])).entries()].sort(([a], [b]) => a.localeCompare(b));
   const contentHash = createHash('sha256').update(JSON.stringify({
-    subject: input.subject, htmlContent: input.htmlContent, provider: input.provider, fromEmail: input.fromEmail,
+    subject: input.subject, htmlContent: input.htmlContent, provider: input.provider, fromEmail: input.fromEmail, emailAccountId:input.emailAccountId,
     recipients: recipients.map(([email, fields]) => [email, Object.fromEntries(Object.entries(fields).sort(([a], [b]) => a.localeCompare(b)))]),
   })).digest('hex');
   const database = getDatabase();
@@ -43,8 +46,13 @@ export async function createDatabaseCampaign(ctx: WorkspaceContext, input: Datab
   try {
     return await database.$transaction(async tx => {
       await requirePermission(ctx, 'campaign:send', tx);
+      const accountId = input.emailAccountId??randomUUID();
+      if(input.emailAccountId) {
+        const sender=await checkSender(tx,ctx,accountId);
+        if(sender.provider.toLowerCase()!==input.provider || sender.fromEmail!==normalizeEmail(input.fromEmail))throw new Error('Sender mismatch');
+      } else {
       await requirePermission(ctx, 'account:manage', tx);
-      const accountId = randomUUID();
+      if (input.provider === 'gmail') throw new Error('Connect a Google mailbox before sending');
       const credentials = input.provider === 'smtp'
         ? { smtp: input.smtpConfig }
         : { ses: { region: process.env.AWS_SES_REGION, configurationSetName: process.env.AWS_SES_CONFIGURATION_SET } };
@@ -54,17 +62,21 @@ export async function createDatabaseCampaign(ctx: WorkspaceContext, input: Datab
         fromEmail: normalizeEmail(input.fromEmail), fromName: input.fromName, active: true,
         encryptedCredentials: encryptCredentials(credentials, ctx.workspaceId, accountId),
       } });
+      }
       const campaign = await tx.campaign.create({ data: {
+        approvedFrom: normalizeEmail(input.fromEmail),
         workspaceId: ctx.workspaceId, name: input.subject, subject: input.subject, htmlContent: input.htmlContent,
         emailAccountId: accountId, requestKey, contentHash, status: 'RUNNING', startedAt: new Date(),
       } });
       const jobIds: string[] = [];
+      let remaining = await contactBudget(tx, ctx.workspaceId);
       for (const [email, row] of recipients) {
         if (isSuppressed(row) || await isEmailSuppressed(tx, ctx.workspaceId, email)) continue;
+        if (!await tx.contact.findUnique({where:{workspaceId_normalizedEmail:{workspaceId:ctx.workspaceId,normalizedEmail:email}},select:{id:true}})) checkBudget(remaining--);
         const contact = await tx.contact.upsert({ where: { workspaceId_normalizedEmail: { workspaceId: ctx.workspaceId, normalizedEmail: email } },
           create: { workspaceId: ctx.workspaceId, email, normalizedEmail: email, firstName: row.firstName, attributes: row }, update: {} });
         const recipient = await tx.campaignRecipient.create({ data: {
-          workspaceId: ctx.workspaceId, campaignId: campaign.id, contactId: contact.id, normalizedEmail: email, personalization: row,
+          workspaceId: ctx.workspaceId, campaignId: campaign.id, contactId: contact.id, normalizedEmail: email, consentAt:new Date(), personalization: row,
         } });
         const job = await tx.emailJob.create({ data: { workspaceId: ctx.workspaceId, campaignRecipientId: recipient.id, emailAccountId: accountId } });
         jobIds.push(job.id);

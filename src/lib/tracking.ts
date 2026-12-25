@@ -26,7 +26,7 @@ export function assertTrackingConfigured(): void {
 }
 
 function signature(action: TrackingAction, claims: TrackingClaims): string {
-  // Keep this versioned compact JSON contract identical to the Python worker.
+  // Keep this versioned compact JSON contract identical to the Lambda worker.
   const payload = JSON.stringify([1, action, claims.emailId, claims.sheetId, claims.sheetName, claims.target]);
   return createHmac('sha256', signingKey()).update(payload, 'utf8').digest('hex');
 }
@@ -83,7 +83,7 @@ function escapeAttribute(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
-function decodeAttribute(value: string): string {
+export function decodeAttribute(value: string): string {
   return value.replace(/&(?:amp|quot|apos|lt|gt|#\d+|#x[0-9a-f]+);/gi, entity => {
     const named: Record<string, string> = { '&amp;': '&', '&quot;': '"', '&apos;': "'", '&lt;': '<', '&gt;': '>' };
     const match = /^&#(x[0-9a-f]+|\d+);$/i.exec(entity);

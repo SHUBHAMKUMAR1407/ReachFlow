@@ -1,3 +1,4 @@
+import { boundedText } from '@/lib/auth/body';
 import { getAuthMode } from '@/lib/auth/mode';
 import { requireUserSession, requireReauthentication } from '@/lib/auth/context';
 import { consumeAuthLimit } from '@/lib/auth/rate-limit';
@@ -20,8 +21,8 @@ export async function POST(request: Request) {
     if (getAuthMode() !== 'users' || request.headers.get('origin') !== new URL(process.env.AUTH_URL || '').origin) throw new AuthorizationError();
     const session = await requireUserSession(request.headers);
     if (!await consumeAuthLimit('account-settings', session.user.id, 20, 600)) return Response.json({ error: 'Please try later' }, { status: 429 });
-    const raw = await request.text();
-    if (raw.length > 8192) throw new AuthorizationError();
+    const raw = await boundedText(request, 8192);
+    if (raw === null) return Response.json({ error: 'Request too large' }, { status: 413 });
     const body: unknown = JSON.parse(raw);
     if (!body || typeof body !== 'object' || !('action' in body)) throw new AuthorizationError();
     if (body.action === 'profile') {

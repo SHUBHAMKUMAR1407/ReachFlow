@@ -1,3 +1,4 @@
+import { approvedFixture } from './fixtures';
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { randomUUID } from 'node:crypto';
@@ -16,11 +17,12 @@ async function fixture(maxAttempts = 3) {
   const ctx = await requireWorkspaceMembership(user.id, workspace.id, 'campaign:send');
   const accountId = randomUUID();
   const account = await db.emailAccount.create({ data: { id: accountId, workspaceId: workspace.id, name: 'Test', provider: 'SMTP',
-    fromEmail: 'sender@example.invalid', encryptedCredentials: encryptCredentials({ host: 'example.invalid', user: 'test', pass: 'test', port: 587 }, workspace.id, accountId), active: true } });
+    fromEmail: 'sender@example.invalid', encryptedCredentials: encryptCredentials({smtp:{ host: 'smtp.example.invalid', user: 'sender@example.invalid', pass: 'test', port: 587 }}, workspace.id, accountId), active: true } });
   const contact = await db.contact.create({ data: { workspaceId: workspace.id, email: 'recipient@example.invalid', normalizedEmail: 'recipient@example.invalid' } });
   const campaign = await db.campaign.create({ data: { workspaceId: workspace.id, name: 'Test', status: 'RUNNING',
     emailAccountId: account.id, requestKey: randomUUID(), contentHash: 'a'.repeat(64), subject: 'Test', htmlContent: '<p>Test</p>' } });
-  const recipient = await db.campaignRecipient.create({ data: { workspaceId: workspace.id, campaignId: campaign.id, contactId: contact.id, normalizedEmail: contact.normalizedEmail } });
+  const recipient = await db.campaignRecipient.create({ data: { workspaceId: workspace.id, campaignId: campaign.id, consentAt:new Date(), contactId: contact.id, normalizedEmail: contact.normalizedEmail } });
+  await approvedFixture(db,workspace.id,accountId);
   const input = { campaignRecipientId: recipient.id, emailAccountId: account.id, maxAttempts };
   const job = await enqueueEmailJob(ctx, input);
   return { workspace, user, ctx, account, contact, recipient, input, job };
@@ -105,4 +107,37 @@ test('enqueue revalidates membership and rejects cross-workspace input', async (
   await assert.rejects(enqueueEmailJob(a.ctx, b.input));
   await db.workspaceMember.delete({ where: { workspaceId_userId: { workspaceId: a.workspace.id, userId: a.user.id } } });
   await assert.rejects(enqueueEmailJob(a.ctx, a.input));
+});
+
+test('an exhausted workspace quota holds an already-claimed job without recording a provider call', async()=>{
+  const {defaults}=await import('../../src/lib/billing/catalog');
+  const {usage}=await import('../../src/lib/billing/usage');
+  const first=await fixture();
+  const workspaceId=first.workspace.id;
+  const account=await db.billingAccount.create({data:{workspaceId,plan:'ENTERPRISE',status:'active',periodEnd:new Date(Date.now()+86400000)}});
+  const enterprise=defaults[4];
+  const cap={...enterprise,limits:{...enterprise.limits,emails:1}};
+  await db.billingPlan.create({data:{key:enterprise.key,config:cap}});
+  try {
+    const campaignId=first.recipient.campaignId;
+    const contact=await db.contact.create({data:{workspaceId,email:'second@example.invalid',normalizedEmail:'second@example.invalid'}});
+    const recipient=await db.campaignRecipient.create({data:{workspaceId,campaignId,contactId:contact.id,
+      normalizedEmail:contact.normalizedEmail,consentAt:new Date()}});
+    const extra=await enqueueEmailJob(first.ctx,{...first.input,campaignRecipientId:recipient.id});
+    const held=await claimEmailJob(extra.id);
+    const admitted=await claimEmailJob(first.job.id);
+    assert.ok(held?.leaseToken && admitted?.leaseToken);
+    assert.ok(await beginEmailSend(first.job.id,admitted.leaseToken));
+    assert.equal(await beginEmailSend(extra.id,held.leaseToken),null);
+    assert.equal((await usage(db,workspaceId)).emails,1);
+    const queued=await db.emailJob.findUniqueOrThrow({where:{id:extra.id}});
+    assert.equal(queued.status,'RETRY');
+    assert.equal(queued.attemptCount,0);
+    assert.equal(queued.lastErrorCode,'PLAN_LIMIT');
+    assert.equal(await db.deliveryAttempt.count({where:{emailJobId:extra.id}}),0);
+    assert.equal(await claimEmailJob(extra.id),null);
+  } finally {
+    await db.billingAccount.delete({where:{workspaceId:account.workspaceId}});
+    await db.billingPlan.delete({where:{key:enterprise.key}});
+  }
 });

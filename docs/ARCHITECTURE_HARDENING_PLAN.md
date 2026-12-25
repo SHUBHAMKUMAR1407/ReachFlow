@@ -70,6 +70,8 @@ Unsigned historical pixels still return an image but cannot write state; unsigne
 
 ## Controlled rollout and next phase
 
+Dashboard foundation now exists at `/app`, with the unchanged wizard at `/app/campaigns/new`, scoped PostgreSQL analytics, read-only activity modules, bounded CSV contact import and embedded existing user/workspace settings. User authentication, invitations and tenant selection listed below have been implemented in Phase 5; remaining work is operational hardening and safe self-service module expansion. See `DASHBOARD_REPORT.md` for current mode support, metrics and validation limitations. Shared Sheets is still operator-only, and no automatic migration or worker deployment occurs.
+
 1. Review the migration and configure a dedicated PostgreSQL instance, separate migration/runtime roles, TLS/pooling and encrypted backup/restore procedures. Run migrations explicitly; install/build never deploy them.
 2. Create real users/workspaces/memberships through a trusted administrative process. Keep the operator Basic gate. Configure a separately backed-up encryption key and the operator UUID binding. Never seed production.
 3. Stop campaign admission and schedules; reconcile outstanding legacy jobs and uncertain provider outcomes. Do not reinterpret v1 recipient payloads as v2 jobs. No data is imported automatically.

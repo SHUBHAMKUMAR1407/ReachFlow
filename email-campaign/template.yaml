@@ -37,10 +37,12 @@ Resources:
   # Lambda processor for async jobs
   CampaignProcessorFunction:
     Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: makefile
     Properties:
-      CodeUri: lambda_processor/
+      CodeUri: .
       Handler: handler.lambda_handler
-      Runtime: python3.11
+      Runtime: nodejs22.x
       Architectures:
         - x86_64
       ReservedConcurrentExecutions: 5

@@ -1,3 +1,5 @@
+import { emailAvailable } from '@/lib/billing/usage';
+import { checkSender, senderCapacity, senderLock } from './sender';
 import 'server-only';
 import { randomUUID } from 'node:crypto';
 import type { Prisma } from '../../generated/prisma/client';
@@ -51,6 +53,9 @@ export async function enqueueEmailJob(ctx: WorkspaceContext, input: EnqueueEmail
     if (!recipient || !account || recipient.campaign.emailAccountId !== account.id) {
       throw new Error('Invalid delivery recipient or account');
     }
+    await tx.$queryRaw`SELECT "id" FROM "Campaign" WHERE "id"=${recipient.campaignId}::uuid AND "workspaceId"=${ctx.workspaceId}::uuid FOR UPDATE`;
+    const currentCampaign = await tx.campaign.findUniqueOrThrow({where:{id:recipient.campaignId}});
+    if (currentCampaign.workflow || !['RUNNING','SCHEDULED'].includes(currentCampaign.status) || currentCampaign.archivedAt) throw new Error('Campaign is not eligible for delivery jobs');
     // Nonempty no-op update permits native ON CONFLICT while preserving identity.
     return tx.emailJob.upsert({
       where: { workspaceId_campaignRecipientId_stepKey: {
@@ -69,7 +74,41 @@ export async function claimEmailJob(jobId: string, options: ClaimEmailJobOptions
   return getDatabase().$transaction(async (tx) => {
     const job = await tx.emailJob.findUnique({ where: { id: jobId } });
     if (!job || job.attemptCount >= job.maxAttempts) return null;
+    const recipient = await tx.campaignRecipient.findUniqueOrThrow({ where: { id: job.campaignRecipientId }, select: { campaignId: true } });
+    await tx.$queryRaw`SELECT "id" FROM "Campaign" WHERE "id"=${recipient.campaignId}::uuid AND "workspaceId"=${job.workspaceId}::uuid FOR UPDATE`;
+    const campaign = await tx.campaign.findUniqueOrThrow({ where: { id: recipient.campaignId } });
     const now = await databaseNow(tx);
+    if (!['RUNNING','SCHEDULED'].includes(campaign.status) || campaign.archivedAt || (campaign.scheduledAt && campaign.scheduledAt > now)) return null;
+    await senderLock(tx,job.workspaceId);
+    if (!await emailAvailable(tx,job.workspaceId,now,job.id,campaign.workflow)) {
+      await tx.emailJob.updateMany({where:{id:job.id,workspaceId:job.workspaceId,status:{in:['PENDING','RETRY']},availableAt:{lte:now}},
+        data:{availableAt:new Date(+now+3600000),lastErrorCode:'PLAN_LIMIT'}});
+      return null;
+    }
+    const account=await tx.emailAccount.findFirstOrThrow({where:{workspaceId:job.workspaceId,id:job.emailAccountId}});
+    const delay=await senderCapacity(tx,account,await databaseNow(tx));
+    if(delay) {
+      await tx.emailJob.updateMany({where:{id:job.id,workspaceId:job.workspaceId,status:{in:['PENDING','RETRY']},availableAt:{lte:now}},
+        data:{availableAt:new Date(+now+(delay==='SES_RATE_LIMIT'?1000:60000)),lastErrorCode:delay}});
+      return null;
+    }
+    if (campaign.workflow) {
+      // The campaign row serialises reservations, including concurrent worker claims.
+      const recent = await tx.deliveryAttempt.count({ where: {
+        workspaceId: job.workspaceId, emailJob:{campaignRecipient:{campaignId:campaign.id}},
+        OR:[{ status:'CLAIMED' },{ providerCalledAt:{gte:new Date(+now-86400000)} }],
+      } });
+      if (recent >= campaign.dailyLimit) {
+        await tx.emailJob.updateMany({where:{id:job.id,status:{in:['PENDING','RETRY']},availableAt:{lte:now}},
+          data:{availableAt:new Date(+now+60000),lastErrorCode:'WORKFLOW_LIMIT'}});
+        return null;
+      }
+    }
+    if(job.stepKey !== 'initial') {
+      const rule = await tx.followUpRule.findUnique({where:{workspaceId_campaignId_stepKey:{workspaceId:job.workspaceId,campaignId:campaign.id,stepKey:job.stepKey}}});
+      if(!rule?.active)return null;
+    }
+    if (campaign.status === 'SCHEDULED') await tx.campaign.update({ where: { id: campaign.id }, data: { status: 'RUNNING', startedAt: now } });
     const leaseToken = randomUUID();
     const leaseExpiresAt = new Date(now.getTime() + leaseMs);
     const [claimed] = await tx.emailJob.updateManyAndReturn({
@@ -88,31 +127,57 @@ export async function claimEmailJob(jobId: string, options: ClaimEmailJobOptions
 export const claimJobById = claimEmailJob;
 
 /** Commit SENDING before calling a provider; this transaction makes no network calls. */
-export async function beginEmailSend(jobId: string, leaseToken: string) {
+export async function beginEmailSend(jobId: string, leaseToken: string, senderRevision?:number) {
   return getDatabase().$transaction(async (tx) => {
     const job = await tx.emailJob.findUnique({ where: { id: jobId } });
     if (!job || job.status !== 'CLAIMED' || job.leaseToken !== leaseToken) return null;
+    const scope = await tx.campaignRecipient.findUniqueOrThrow({ where: { id: job.campaignRecipientId }, select: { campaignId: true } });
+    await tx.$queryRaw`SELECT "id" FROM "Campaign" WHERE "id"=${scope.campaignId}::uuid AND "workspaceId"=${job.workspaceId}::uuid FOR UPDATE`;
     const snapshot = await tx.campaignRecipient.findUniqueOrThrow({ where: { workspaceId_id: { workspaceId: job.workspaceId, id: job.campaignRecipientId } }, select: { normalizedEmail: true } });
     const email = snapshot.normalizedEmail;
+    await senderLock(tx,job.workspaceId);
     await lockEmail(tx, job.workspaceId, email);
     const now = await databaseNow(tx);
     const suppressed = await isEmailSuppressed(tx, job.workspaceId, email);
     // Reply processing shares this lock; pre-lock snapshots cannot authorize a send.
-    const recipient = await tx.campaignRecipient.findUniqueOrThrow({ where: { workspaceId_id: { workspaceId: job.workspaceId, id: job.campaignRecipientId } } });
+    const recipient = await tx.campaignRecipient.findUniqueOrThrow({ where: { workspaceId_id: { workspaceId: job.workspaceId, id: job.campaignRecipientId } }, include: { contact: { select: { normalizedEmail:true, archivedAt: true } } } });
     const campaign = await tx.campaign.findUniqueOrThrow({ where: { workspaceId_id: { workspaceId: job.workspaceId, id: recipient.campaignId } } });
     const account = await tx.emailAccount.findUniqueOrThrow({ where: { workspaceId_id: { workspaceId: job.workspaceId, id: job.emailAccountId } } });
     const rule = job.stepKey === 'initial' ? null : await tx.followUpRule.findUnique({ where: {
       workspaceId_campaignId_stepKey: { workspaceId: job.workspaceId, campaignId: recipient.campaignId, stepKey: job.stepKey },
     } });
-    const stopped = ['BOUNCED', 'COMPLAINED', 'UNSUBSCRIBED', 'SUPPRESSED'].includes(recipient.status)
+    // Paused claims remain fenced and expire safely; they are not converted into send failures.
+    if (campaign.status === 'PAUSED' || (rule && !rule.active)) return null;
+    const blockedRun = campaign.workflow && (!recipient.consentAt || !!recipient.withdrawnAt || !!recipient.outcome ||
+      recipient.contact.normalizedEmail !== email || job.stepKey !== 'flow-'+(recipient.cursor+1));
+    const stopped = blockedRun || !!recipient.contact.archivedAt || ['BOUNCED', 'COMPLAINED', 'UNSUBSCRIBED', 'SUPPRESSED'].includes(recipient.status)
       || (recipient.status === 'REPLIED' && rule?.stopOnReply !== false);
-    const disabled = !account.active || ['PAUSED', 'CANCELLED', 'COMPLETED'].includes(campaign.status)
+    const blockedContact=!recipient.consentAt || !!recipient.withdrawnAt || recipient.contact.normalizedEmail!==email;
+    let senderAllowed=false;
+    if(!suppressed && !stopped && !blockedContact && campaign.emailAccountId===account.id &&
+      (!campaign.approvedFrom || campaign.approvedFrom===account.fromEmail) &&
+      (senderRevision===undefined || senderRevision===account.revision)) {
+      try {
+        await checkSender(tx,job,account.id);
+        senderAllowed=!(await senderCapacity(tx,account,now,true));
+      } catch {
+        // No endpoint, raw exception, secret or provider response reaches persistence.
+        senderAllowed=false;
+      }
+    }
+    const disabled = !senderAllowed || !account.active || !['RUNNING','SCHEDULED'].includes(campaign.status) || !!campaign.archivedAt || !!(campaign.scheduledAt && campaign.scheduledAt > now)
       || (job.stepKey !== 'initial' && !rule?.active);
-    const status = suppressed || stopped ? 'SUPPRESSED' : disabled ? 'FAILED' : 'SENDING';
+    const status = suppressed || stopped || blockedContact ? 'SUPPRESSED' : disabled ? 'FAILED' : 'SENDING';
+    if (status === 'SENDING' && !await emailAvailable(tx,job.workspaceId,now,job.id,campaign.workflow)) {
+      const result = await tx.emailJob.updateMany({ where:{ id:jobId,workspaceId:job.workspaceId,status:'CLAIMED',leaseToken,leaseExpiresAt:{gt:now} },
+        data:{status:'RETRY',leaseToken:null,leaseExpiresAt:null,attemptCount:{decrement:1},availableAt:new Date(+now+3600000),lastErrorCode:'PLAN_LIMIT'} });
+      if (result.count) await tx.deliveryAttempt.deleteMany({where:{workspaceId:job.workspaceId,emailJobId:jobId,leaseToken,status:'CLAIMED',providerCalledAt:null}});
+      return null;
+    }
     const [updated] = await tx.emailJob.updateManyAndReturn({
       where: { id: jobId, workspaceId: job.workspaceId, status: 'CLAIMED', leaseToken, leaseExpiresAt: { gt: now } },
       data: status === 'SENDING' ? { status } : { status, leaseToken: null, leaseExpiresAt: null,
-        lastErrorCode: status === 'SUPPRESSED' ? 'RECIPIENT_SUPPRESSED' : 'DELIVERY_DISABLED' },
+        lastErrorCode: status === 'SUPPRESSED' ? 'RECIPIENT_SUPPRESSED' : !senderAllowed ? 'SENDER_UNAVAILABLE' : 'DELIVERY_DISABLED' },
     });
     if (!updated) return null;
     await tx.deliveryAttempt.updateMany({ where: { workspaceId: job.workspaceId, emailJobId: jobId, leaseToken, status: 'CLAIMED' },
@@ -121,12 +186,12 @@ export async function beginEmailSend(jobId: string, leaseToken: string) {
   });
 }
 
-export async function completeEmailJob(jobId: string, leaseToken: string, providerMessageId?: string) {
+export async function completeEmailJob(jobId: string, leaseToken: string, providerMessageId?: string, gmailThreadId?: string) {
   return getDatabase().$transaction(async (tx) => {
     const now = await databaseNow(tx);
     const [job] = await tx.emailJob.updateManyAndReturn({
       where: { id: jobId, status: 'SENDING', leaseToken, leaseExpiresAt: { gt: now } },
-      data: { status: 'SENT', sentAt: now, providerMessageId, leaseToken: null, leaseExpiresAt: null, lastErrorCode: null },
+      data: { status: 'SENT', sentAt: now, providerMessageId, gmailThreadId, leaseToken: null, leaseExpiresAt: null, lastErrorCode: null },
     });
     if (!job) return null;
     await tx.deliveryAttempt.updateMany({ where: { workspaceId: job.workspaceId, emailJobId: job.id, leaseToken, status: 'SENDING' },
@@ -137,6 +202,9 @@ export async function completeEmailJob(jobId: string, leaseToken: string, provid
       where: { workspaceId_id: { workspaceId: job.workspaceId, id: job.campaignRecipientId } },
       select: { contactId: true },
     });
+    if (job.stepKey.startsWith('flow-')) {
+      await tx.campaignRecipient.updateMany({where:{workspaceId:job.workspaceId,id:job.campaignRecipientId,consentAt:{not:null},outcome:null},data:{nextAt:now}});
+    }
     await tx.emailEvent.create({ data: { workspaceId: job.workspaceId, emailJobId: job.id,
       campaignRecipientId: job.campaignRecipientId, contactId: recipient.contactId,
       type: 'SENT', dedupKey: `sent:${job.deliveryId}`, providerMessageId, occurredAt: now } });

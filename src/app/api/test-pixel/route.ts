@@ -83,8 +83,8 @@ export async function POST(req: NextRequest) {
     }
 
     return NextResponse.json({ ok: true, email, emailId, rowNum })
-  } catch (e: unknown) {
-    console.error('[Test Pixel] Error:', e)
+  } catch {
+    console.error("[Test Pixel] Error:")
     return NextResponse.json({ error: 'Request failed'}, { status: 500 })
   }
 }
