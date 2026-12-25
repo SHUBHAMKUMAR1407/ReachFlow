@@ -6,11 +6,8 @@ import { requirePermission, type WorkspaceContext } from '@/lib/database/authori
 import { Prisma } from '@/generated/prisma/client';
 import { id, text, csv, ManagementError } from './validation';
 import type { ManagementData, ManagementModule, ComposerData } from './types';
-export const modulePermission = {
-  campaigns:'campaign:read', contacts:'contacts:read', lists:'contacts:read', templates:'template:read',
-  automation:'automation:write', inbox:'contacts:read', suppression:'suppression:manage',
-} as const;
-
+import { modulePermission } from './permissions';
+export { modulePermission } from './permissions';
 export async function managementData(ctx: WorkspaceContext, module: ManagementModule, params: URLSearchParams, allContacts = false): Promise<ManagementData> {
   const db = getDatabase(); await requirePermission(ctx, modulePermission[module], db);
   if (allContacts) await requirePermission(ctx, 'contacts:export', db);

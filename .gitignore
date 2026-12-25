@@ -13,7 +13,7 @@
 /coverage
 
 # Next.js
-/.next/
+**/.next/
 /out/
 /src/generated/prisma/
 /.tmp/

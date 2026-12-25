@@ -89,8 +89,8 @@ test('tracking handlers never write or redirect unsigned/tampered requests', asy
       },
     },
   };
-  const open = load('src/app/api/trk/open/route.ts', dependencies, env);
-  const click = load('src/app/api/trk/click/route.ts', dependencies, env);
+  const open = load('backend/src/app/api/trk/open/route.ts', dependencies, env);
+  const click = load('backend/src/app/api/trk/click/route.ts', dependencies, env);
   const unsafe = new Request('https://reachflow.example/api/trk/open?emailId=forged&sheetId=arbitrary_sheet');
   assert.equal((await open.GET(unsafe)).status, 200);
   assert.equal(writes, 0);

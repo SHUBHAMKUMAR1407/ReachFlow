@@ -55,7 +55,7 @@ function fixture(
       },
     },
   };
-  return { route: load('src/app/api/send/route.ts', dependencies, env), state };
+  return { route: load('backend/src/app/api/send/route.ts', dependencies, env), state };
 }
 function request(body: unknown) {
   return new Request('https://reachflow.example/api/send', {
@@ -132,7 +132,7 @@ test('cron endpoints reject absent/invalid secrets before integration access', a
     '@/lib/sheets': {},
     '@/lib/email-providers': {},
   };
-  for (const file of ['src/app/api/cron/check-replies/route.ts', 'src/app/api/cron/followups/route.ts']) {
+  for (const file of ['backend/src/app/api/cron/check-replies/route.ts', 'backend/src/app/api/cron/followups/route.ts']) {
     for (const env of [{}, { CRON_SECRET_TOKEN: 'expected-test-secret' }]) {
       const route = load(file, dependencies, env);
       const req = request({});

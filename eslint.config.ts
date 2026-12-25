@@ -5,14 +5,15 @@ import nextTypeScript from 'eslint-config-next/typescript';
 export default defineConfig([
   ...nextVitals,
   ...nextTypeScript,
+  { settings: { next: { rootDir: ['frontend/', 'backend/'] } } },
   globalIgnores([
     'dist/**',
     '**/.aws-sam/**',
     'node_modules/**',
-    '.next/**',
+    '**/.next/**',
     'out/**',
     'build/**',
-    'next-env.d.ts',
+    '**/next-env.d.ts',
     'src/generated/prisma/**',
     '.tmp/**',
   ]),

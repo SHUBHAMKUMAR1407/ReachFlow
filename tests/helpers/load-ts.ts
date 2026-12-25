@@ -14,7 +14,8 @@ interface Modules {
   };
   'src/lib/sns-validator.ts': { verifySnsSignature: (payload: Record<string, unknown>) => Promise<boolean> };
   'src/lib/sqs.ts': { enqueueCampaignJob: (job: Record<string, unknown>) => Promise<{ success: boolean }> };
-  'src/proxy.ts': {
+  'frontend/src/proxy.ts': Modules['backend/src/proxy.ts'];
+  'backend/src/proxy.ts': {
     proxy: (req: {
       nextUrl: URL;
       method: string;
@@ -24,7 +25,7 @@ interface Modules {
   'src/lib/tracking.ts': typeof import('@/lib/tracking');
   'src/lib/input-validation.ts': typeof import('@/lib/input-validation');
   'src/lib/database/credentials.ts': typeof import('@/lib/database/credentials');
-  'src/app/api/cron/check-replies/route.ts': {
+  'backend/src/app/api/cron/check-replies/route.ts': {
     GET(request: Pick<Request, 'headers'>): Promise<{
       status: number;
       body: {
@@ -88,6 +89,7 @@ export default function load<File extends string>(
       URL,
       URLSearchParams,
       AbortSignal,
+      Headers,
       Response,
       Request,
       console,

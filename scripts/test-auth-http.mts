@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { freePort, startServices } from './test-services.mts';
 import { createServer, type AddressInfo, type Socket } from 'node:net';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { simpleParser } from 'mailparser';
@@ -12,13 +12,7 @@ if (
   process.env.DATABASE_URL !== database.toString()
 )
   throw new Error('Run through the isolated database harness');
-const port = await new Promise<number>((resolvePort) => {
-  const server = createServer();
-  server.listen(0, '127.0.0.1', () => {
-    const selected = (server.address() as AddressInfo).port;
-    server.close(() => resolvePort(selected));
-  });
-});
+const port = await freePort();
 const origin = `http://127.0.0.1:${port}`;
 const captured: import('mailparser').ParsedMail[] = [];
 const sockets = new Set<Socket>();
@@ -95,13 +89,7 @@ const env = {
   NEXT_PUBLIC_BASE_URL: origin,
   TRACKING_SIGNING_SECRET: randomBytes(32).toString('hex'),
 };
-const server = spawn(
-  process.execPath,
-  ['node_modules/next/dist/bin/next', 'start', '--hostname', '127.0.0.1', '--port', String(port)],
-  { env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] },
-);
-server.stdout.resume();
-server.stderr.resume();
+const { backendOrigin, stop } = await startServices(port, env);
 let checks = 0;
 async function call(
   path: string,
@@ -174,6 +162,9 @@ try {
       'viewport-width': String(width),
     });
   await call('/app', 307);
+  await call('/ui/context', 307);
+  const backendDenied = await fetch(backendOrigin + '/ui/context', {redirect:'manual'});
+  assert.equal(backendDenied.status, 401);
   await call('/onboarding', 307);
   for (const route of ['/app/campaigns/new', '/app/contacts', '/app/analytics', '/app/settings'])
     await call(route, 307);
@@ -761,9 +752,7 @@ try {
     `${checks} authentication HTTP/rendering checks passed with fictional data and offline capture.`,
   );
 } finally {
-  const stopped = new Promise((resolveExit) => server.once('exit', resolveExit));
-  server.kill();
-  await stopped;
+  await stop();
   for (const socket of sockets) socket.destroy();
   await new Promise((resolveClose) => smtp.close(resolveClose));
   console.log('Stopped isolated authentication HTTP server.');

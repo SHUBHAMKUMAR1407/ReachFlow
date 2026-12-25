@@ -4,6 +4,17 @@
 
 ReachFlow is a professional email campaign management and automation platform built with Next.js, a four-step sending wizard, SMTP or Amazon SES delivery, signed tracking, and optional reply scanning and AI follow-ups. PostgreSQL mode now includes verified user authentication, workspace membership and persistent delivery infrastructure. Legacy Google Sheets operation remains isolated behind operator authentication. Deployment and security limitations are recorded in [Authentication report](AUTHENTICATION_REPORT.md); this is not a production-readiness certification.
 
+## Frontend and backend
+
+ReachFlow runs as two Next.js services in one repository. Run npm commands from the repository root. Both builds use the root lockfile, shared TypeScript modules in `src/lib` and generated Prisma types. The frontend serves pages and static assets. The backend owns the database, provider integrations, jobs, sessions and API routes. Frontend server components request authenticated page data over HTTP from the backend's `/ui/` routes. Browser requests to `/api/` go through the frontend to the backend, including OAuth callbacks.
+
+| Service | Development | Build | Start | Local address |
+| --- | --- | --- | --- | --- |
+| Frontend | `npm run dev:frontend` | `npm run build:frontend` | `npm run start:frontend` | http://localhost:3000 |
+| Backend | `npm run dev:backend` | `npm run build:backend` | `npm run start:backend` | http://127.0.0.1:3001 |
+
+For local use, `npm run dev` starts both. The backend reads the existing repository-root `.env.local` in development. For split hosting, set `BACKEND_URL` on the frontend server to the backend HTTPS origin. Set `AUTH_URL` and `NEXT_PUBLIC_BASE_URL` on the backend to the public frontend origin. Keep database credentials, provider keys and application secrets on the backend. Use the public frontend domain for both Google callback URLs. See [Deployment](VERCEL_DEPLOYMENT.md).
+
 ## Getting started
 
 The public landing page is at `/`. The protected dashboard is at `/app`, with workspace-scoped PostgreSQL analytics and records. The existing campaign wizard lives at `/app/campaigns/new`; workspace settings are integrated at `/app/settings` (existing `/onboarding` and `/settings` remain available). The public landing-page preview remains illustrative. See [Dashboard report](DASHBOARD_REPORT.md) for implemented modules, metric definitions and mode limitations.
@@ -32,28 +43,28 @@ Use Node 22.12+ in the tested Node 22 line. The project uses Next.js 16, React 1
 
 | Path | Responsibility |
 | --- | --- |
-| `src/app/page.tsx`, `src/app/layout.tsx` | App entry, layout and branding |
-| `src/proxy.ts`, `src/lib/auth/` | Mutually exclusive user/operator access, sessions, email, workspace services and durable auth limits |
-| `src/components/wizard/01-StepSmtpConfig.tsx` | Provider and mailbox configuration |
-| `src/components/wizard/02-StepRecipients.tsx` | Recipient import |
-| `src/components/wizard/03-StepEmailDesigner.tsx` | Design step |
-| `src/components/wizard/04-StepReviewSend.tsx` | Review, submission and job progress |
-| `src/components/wizard/EmailBuilder.tsx`, `CodeEditor.tsx` | Block and HTML editors |
-| `src/store/wizardStore.ts` | Zustand state and starter content |
+| `frontend/src/app/page.tsx`, `frontend/src/app/layout.tsx` | App entry, layout and branding |
+| `backend/src/proxy.ts`, `src/lib/auth/` | Mutually exclusive user/operator access, sessions, email, workspace services and durable auth limits |
+| `frontend/src/components/wizard/01-StepSmtpConfig.tsx` | Provider and mailbox configuration |
+| `frontend/src/components/wizard/02-StepRecipients.tsx` | Recipient import |
+| `frontend/src/components/wizard/03-StepEmailDesigner.tsx` | Design step |
+| `frontend/src/components/wizard/04-StepReviewSend.tsx` | Review, submission and job progress |
+| `frontend/src/components/wizard/EmailBuilder.tsx`, `CodeEditor.tsx` | Block and HTML editors |
+| `frontend/src/store/wizardStore.ts` | Zustand state and starter content |
 | `src/lib/blockToHtml.ts` | Block-to-email conversion |
-| `src/app/api/send/route.ts` | Campaign creation, synchronous send or enqueue |
+| `backend/src/app/api/send/route.ts` | Campaign creation, synchronous send or enqueue |
 | `src/lib/email-providers/` | SMTP/SES adapters and common message types |
 | `src/lib/sqs.ts` | Queue submission |
 | `src/lib/sheets.ts` | Primary Sheets client, recipients, tracking and job status |
 | `src/lib/sheetsClient.ts` | Separate legacy client with different credential names |
 | `src/lib/input-validation.ts` | Spreadsheet ID validation and suppression helpers |
-| `src/app/api/trk/` | Open, click and reply tracking |
-| `src/app/api/ses/`, `src/lib/sns-validator.ts` | SES event processing and SNS trust checks |
-| `src/app/api/cron/` | Reply scanner and follow-up processor |
-| `src/app/api/campaign/[id]/status/` | Sheets-backed job status |
-| `src/app/api/fetch-recipients/`, `fetch-master-campaigns/`, `sheets/meta/` | Import and metadata routes |
-| `src/app/api/smtp-config/`, `imap-config/`, `health/status/` | Configuration and health information |
-| `src/app/api/test-*/`, `generate-html/` | Diagnostics and HTML generation; inspect side effects before invocation |
+| `backend/src/app/api/trk/` | Open, click and reply tracking |
+| `backend/src/app/api/ses/`, `src/lib/sns-validator.ts` | SES event processing and SNS trust checks |
+| `backend/src/app/api/cron/` | Reply scanner and follow-up processor |
+| `backend/src/app/api/campaign/[id]/status/` | Sheets-backed job status |
+| `backend/src/app/api/fetch-recipients/`, `fetch-master-campaigns/`, `sheets/meta/` | Import and metadata routes |
+| `backend/src/app/api/smtp-config/`, `imap-config/`, `health/status/` | Configuration and health information |
+| `backend/src/app/api/test-*/`, `generate-html/` | Diagnostics and HTML generation; inspect side effects before invocation |
 | `email-campaign/` | Separate TypeScript SAM email workers and tests |
 | `aws-lambda/` | TypeScript scheduler bridge, SAM and AWS documentation |
 | `.github/workflows/cron-jobs.yml` | Optional GitHub scheduler integration |

@@ -6,14 +6,15 @@ This is a deployment procedure, not a record of a completed deployment. No deplo
 
 1. Complete [environment setup](ENVIRONMENT_SETUP.md), [Sheets setup](GOOGLE_SHEETS_SETUP.md), and [security review](SECURITY.md).
 2. Run the local checks in the README and resolve release blockers. See [recorded findings](PROJECT_REVIEW.md#validation-record); no clean build or lint result is implied.
-3. Import the repository using the Next.js preset and repository root. The Python directories are separate AWS applications, not the web root.
-4. Select a runtime compatible with the installed Next.js release; Node 22 LTS is the setup baseline. Use `npm run build`.
+3. Create two Next.js projects from the same repository. Set the Root Directory to `backend` and `frontend` respectively and include source files outside each root in the build. Both projects require the parent lockfile and shared code. Run `cd .. && npm ci` for installation, then `cd .. && npm run build:backend` or `cd .. && npm run build:frontend` for the corresponding build. Each project emits its own `.next` directory. Use Node 22 LTS.
+4. Assign stable HTTPS origins to both services. Configure `BACKEND_URL=https://api.example.com` on the frontend server. Set `AUTH_URL=https://app.example.com` and `NEXT_PUBLIC_BASE_URL=https://app.example.com` on the backend, using your real domains. Run migrations against the hosted PostgreSQL database from a trusted environment.
+5. Register the public frontend origin with Google, then add `/api/auth/callback/google` and `/api/gmail/callback` under that origin. Session cookies and browser API requests use the frontend origin. Confirm that the backend is reachable from the frontend and that the frontend's `/api/health/live` returns HTTP 204.
 
 ## Environment variables
 
-Use the [complete configuration table](ENVIRONMENT_SETUP.md#configuration-by-feature). Set variables in each intended deployment environment and redeploy after changes.
+Use the [complete configuration table](ENVIRONMENT_SETUP.md#configuration-by-feature). Set database, auth, mail and provider secrets on the backend. Set the server-side BACKEND_URL on the frontend. Redeploy each affected service after changes.
 
-- Always set `APP_AUTH_USER` and `APP_AUTH_PASSWORD`, including Preview. Missing credentials fail closed in all environments.
+- For friends with individual accounts use `AUTH_MODE=users`, `PERSISTENCE_MODE=postgres` and `AUTH_EMAIL_TRANSPORT=smtp`. Legacy operator mode uses `APP_AUTH_USER` and `APP_AUTH_PASSWORD`.
 - Set `NEXT_PUBLIC_BASE_URL` to the canonical HTTPS origin used in email links. A transient/protected preview hostname is unsuitable for real recipient tracking.
 - Use base64 or inline Google JSON. A workstation key path does not create a secret file on Vercel.
 - Configure the chosen provider, sender identity and private Sheets.
@@ -25,7 +26,7 @@ Use the separate [AWS scheduler docs](aws-lambda/README.md) and [worker docs](em
 
 ## Runtime and scheduling
 
-The checked-in `vercel.json` requests 60 seconds for send/reply-check functions and 300 seconds for follow-ups. These are requested limits, not guarantees for any hosting plan. Verify the current account/runtime limits before scheduling. Large synchronous sends can exceed a request lifetime; SQS requires a validated separate worker.
+The checked-in `backend/vercel.json` requests 60 seconds for send/reply-check functions and 300 seconds for follow-ups. These are requested limits, not guarantees for any hosting plan. Verify the current account/runtime limits before scheduling. Large synchronous sends can exceed a request lifetime; SQS requires a validated separate worker.
 
 The checked-in `crons` array is empty. See [bearer-header scheduler examples](examples/cron-setup-examples.md). The application expects `Authorization: Bearer <CRON_SECRET_TOKEN>`; do not assume a platform's automatic secret feature uses the same variable name or value. Verify its actual header contract before adding native cron entries.
 

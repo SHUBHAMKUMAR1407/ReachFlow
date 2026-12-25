@@ -30,13 +30,19 @@ function request(path = '/api/send', authorization?: string, method = 'POST', or
 }
 
 test('operator access fails closed and rejects invalid credentials', async () => {
-  const noConfig = load('src/proxy.ts', { 'next/server': next });
+  const noConfig = load('backend/src/proxy.ts', { 'next/server': next });
   assert.equal((await noConfig.proxy(request())).status, 503);
-  assert.equal((await noConfig.proxy(request('/', undefined, 'GET'))).status, 200);
+  const pages = load('frontend/src/proxy.ts', { 'next/server': next }, { BACKEND_URL: 'https://api.example.invalid' }, {
+    fetch: async () => new Response(null, { status: 503 }),
+  });
+  assert.equal((await pages.proxy(request('/', undefined, 'GET'))).status, 200);
+  assert.equal((await pages.proxy(request('/', undefined, 'POST'))).status, 503);
+  assert.equal((await noConfig.proxy(request('/ui/config', undefined, 'GET'))).status, 200);
+  assert.equal((await noConfig.proxy(request('/ui/context', undefined, 'GET'))).status, 503);
   assert.equal((await noConfig.proxy(request('/app', undefined, 'GET'))).status, 503);
   assert.equal((await noConfig.proxy(request('/', undefined, 'POST'))).status, 503);
   const { proxy } = load(
-    'src/proxy.ts',
+    'backend/src/proxy.ts',
     { 'next/server': next },
     { APP_AUTH_USER: 'operator', APP_AUTH_PASSWORD: 'test-password' },
   );
@@ -75,7 +81,7 @@ test('user mode rejects Basic credentials, isolates legacy routes and enforces o
       return { user: { emailVerified: true } };
     },
   };
-  const { proxy } = load('src/proxy.ts', { 'next/server': next, '@/lib/auth/context': context }, env);
+  const { proxy } = load('backend/src/proxy.ts', { 'next/server': next, '@/lib/auth/context': context }, env);
   assert.equal((await proxy(request('/api/send', basic))).status, 401);
   signedIn = true;
   assert.equal((await proxy(request('/api/fetch-recipients', undefined, 'GET'))).status, 403);
@@ -93,7 +99,7 @@ test('user mode rejects Basic credentials, isolates legacy routes and enforces o
   assert.equal(safe.body.configured, false);
   assert.equal(JSON.stringify(safe.body).includes('operator'), false);
   const invalid = load(
-    'src/proxy.ts',
+    'backend/src/proxy.ts',
     { 'next/server': next },
     { AUTH_MODE: 'users', PERSISTENCE_MODE: 'sheets' },
   );

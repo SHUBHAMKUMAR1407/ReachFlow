@@ -11,7 +11,7 @@ export type AuthMailTransport = (message: AuthMail) => Promise<void>;
 export const sendAuthMail: AuthMailTransport = async message => {
   if (process.env.AUTH_EMAIL_TRANSPORT === 'capture') {
     if (process.env.NODE_ENV !== 'development') throw new Error('Capture transport is development only');
-    const directory = resolve(process.cwd(), '.tmp/auth-mail');
+    const directory = resolve(process.cwd(), '../.tmp/auth-mail');
     await mkdir(directory, { recursive: true });
     const identity = createHash('sha256').update(message.to).digest('hex');
     await writeFile(resolve(directory, `${identity}-${randomUUID()}.json`), JSON.stringify(message), { mode: 0o600 });

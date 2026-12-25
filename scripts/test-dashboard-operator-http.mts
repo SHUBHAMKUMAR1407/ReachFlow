@@ -1,15 +1,8 @@
-import { spawn } from 'node:child_process';
-import { createServer } from 'node:net';
+import { freePort, startServices } from './test-services.mts';
 import { randomBytes } from 'node:crypto';
 import assert from 'node:assert/strict';
 
-const port = await new Promise<number>((resolve) => {
-  const socket = createServer();
-  socket.listen(0, '127.0.0.1', () => {
-    const value = (socket.address() as import('node:net').AddressInfo).port;
-    socket.close(() => resolve(value));
-  });
-});
+const port = await freePort();
 const origin = `http://127.0.0.1:${port}`;
 const password = randomBytes(32).toString('hex');
 const env = {
@@ -33,11 +26,7 @@ const env = {
   AUTH_GOOGLE_SECRET: '',
 };
 // Only render GET pages. Never invoke integration diagnostics, cron or sending routes.
-const server = spawn(
-  process.execPath,
-  ['node_modules/next/dist/bin/next', 'start', '--hostname', '127.0.0.1', '--port', String(port)],
-  { env, windowsHide: true, stdio: 'ignore' },
-);
+const { stop } = await startServices(port, env);
 let checks = 0;
 try {
   let ready = false;
@@ -67,7 +56,5 @@ try {
   }
   console.log(`${checks} isolated operator dashboard HTTP checks passed; no integration invoked.`);
 } finally {
-  const stopped = new Promise((resolve) => server.once('exit', resolve));
-  server.kill();
-  await stopped;
+  await stop();
 }

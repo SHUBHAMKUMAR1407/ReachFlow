@@ -25,10 +25,11 @@
     ],
     "paths": {
       "@/*": [
+        "./frontend/src/*",
         "./src/*"
       ],
       "@components/*": [
-        "./src/components/*"
+        "./frontend/src/components/*"
       ],
       "@lib/*": [
         "./src/lib/*"
@@ -40,7 +41,7 @@
         "./src/hooks/*"
       ],
       "@store/*": [
-        "./src/store/*"
+        "./frontend/src/store/*"
       ]
     }
   },
@@ -49,13 +50,12 @@
     "**/*.ts",
     "**/*.mts",
     "**/*.tsx",
-    "**/*.d.ts",
-    ".next/types/**/*.ts",
-    ".next/dev/types/**/*.ts"
+    "**/*.d.ts"
   ],
   "exclude": [
     "node_modules",
     "dist",
-    "**/.aws-sam"
+    "**/.aws-sam",
+    "**/.next/**"
   ]
 }

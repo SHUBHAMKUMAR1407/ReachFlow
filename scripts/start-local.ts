@@ -20,6 +20,7 @@ async function loginReady() {
 async function local() {
   const root = path.resolve(__dirname, '..');
   process.chdir(root);
+  const launcherEnv = { ...process.env };
   process.loadEnvFile('.env.local');
   const url = new URL(process.env.DATABASE_URL || '');
   if (
@@ -90,14 +91,14 @@ async function local() {
   console.log('Starting ReachFlow at http://localhost:3000/login');
   const result = spawnSync(
     process.execPath,
-    ['node_modules/next/dist/bin/next', 'dev', '--turbopack', '--hostname', '127.0.0.1', '--port', '3000'],
-    { stdio: 'inherit' },
+    ['scripts/serve.mjs', 'dev', '--hostname', '127.0.0.1'],
+    { stdio: 'inherit', env: launcherEnv },
   );
   if (result.status) process.exitCode = 1;
 }
 local().catch(() => {
   console.error(
-    'Cannot start the private database or local server. Check .env.local and ports 55432 / 3000.',
+    'Cannot start the private database or local server. Check .env.local and ports 55432 / 3000 / 3001.',
   );
   process.exitCode = 1;
 });

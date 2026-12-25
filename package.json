@@ -3,9 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev --turbopack",
-    "build": "prisma generate && next build --turbopack",
-    "start": "next start",
+    "dev": "node scripts/serve.mjs",
+    "build": "npm run build:backend && npm run build:frontend",
+    "start": "node scripts/serve.mjs start",
     "lint": "eslint --max-warnings=0",
     "imap-checker": "tsx run-imap-checker-local.ts",
     "google:setup": "tsx scripts/setup-google.ts",
@@ -22,7 +22,13 @@
     "test:aws": "tsx --test email-campaign/tests/integration/*.test.ts",
     "monitor:sqs": "tsx scripts/aws.ts monitor",
     "deploy:cron": "tsx scripts/aws.ts sam",
-    "update:cron": "tsx scripts/aws.ts update"
+    "update:cron": "tsx scripts/aws.ts update",
+    "dev:backend": "next dev backend --port 3001",
+    "dev:frontend": "next dev frontend --port 3000",
+    "build:backend": "prisma generate && next build backend --turbopack",
+    "build:frontend": "next build frontend --turbopack",
+    "start:backend": "next start backend --port 3001",
+    "start:frontend": "next start frontend --port 3000"
   },
   "dependencies": {
     "@aws-sdk/client-cloudformation": "3.1184.0",

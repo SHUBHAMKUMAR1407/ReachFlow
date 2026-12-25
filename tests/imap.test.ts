@@ -117,7 +117,7 @@ function fixture(mode: string) {
       },
     },
   };
-  const route = load('src/app/api/cron/check-replies/route.ts', dependencies, env, {
+  const route = load('backend/src/app/api/cron/check-replies/route.ts', dependencies, env, {
     setTimeout: (callback: () => void, milliseconds: number) => {
       assert.equal(milliseconds, 120000);
       timer.callback = callback;

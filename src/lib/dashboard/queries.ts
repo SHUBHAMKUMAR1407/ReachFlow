@@ -4,13 +4,8 @@ import { getDatabase } from '@/lib/database/client';
 import { requirePermission, type WorkspaceContext } from '@/lib/database/authorization';
 import type { CampaignPage, OverviewData, PerformancePoint } from './types';
 
-export function rangeDays(value: unknown): 7 | 30 | 90 {
-  return String(value) === '7' ? 7 : String(value) === '90' ? 90 : 30;
-}
-export function pageNumber(value: unknown): number {
-  const page = Number(value);
-  return Number.isInteger(page) && page >= 1 && page <= 10000 ? page : 1;
-}
+import { pageNumber } from './pagination';
+export { rangeDays, pageNumber } from './pagination';
 export function percentage(numerator: number, denominator: number): number {
   return denominator === 0 ? 0 : Math.round(numerator / denominator * 1000) / 10;
 }

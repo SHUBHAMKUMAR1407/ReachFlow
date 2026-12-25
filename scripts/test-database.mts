@@ -54,8 +54,12 @@ process.env.AWS_CONFIG_FILE = path.join(directory, 'disabled-aws-config');
 process.env.TMP = directory;
 process.env.TEMP = directory;
 process.env.TMPDIR = directory;
+const databaseDir = path.join(directory, 'data');
+// Windows initdb can fail when creating parent directories under OneDrive.
+await mkdir(databaseDir);
 const cluster = new EmbeddedPostgres({
-  databaseDir: path.join(directory, 'data'),
+  databaseDir,
+  initdbFlags: ['--encoding=UTF8'],
   port,
   user: 'postgres',
   password,
